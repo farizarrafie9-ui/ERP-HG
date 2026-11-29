@@ -1,0 +1,173 @@
+<script>
+/* ---- JSDASH: widget dashboard (v4.1) ----
+   Membungkus V.dash dari JSPOS: widget di atas, Dashboard HPP lama dipindah ke bagian lipat di bawahnya. */
+const QUOTES=[
+"Stok yang rapi hari ini, dapur yang tenang esok pagi.",
+"Satu catatan yang benar lebih berharga dari seratus tebakan.",
+"Tamu mengingat rasa, tim mengingat cara kita bekerja bersama.",
+"Rapikan hal kecil, hasil besar akan mengikuti.",
+"Disiplin mencatat adalah bentuk hormat pada kerja keras tim.",
+"Bukan soal cepat selesai, tapi selesai dengan benar.",
+"Waste berkurang satu gram demi satu gram.",
+"Setiap shift adalah kesempatan untuk lebih baik dari kemarin.",
+"Kerja sama di balik layar membuat pelayanan di depan terasa mudah.",
+"Mulai hari dengan senyum, tutup hari dengan angka yang cocok.",
+"Konsistensi mengalahkan semangat sesaat.",
+"Resep yang diikuti dengan teliti menghasilkan rasa yang bisa diandalkan.",
+"Kebersihan dan kerapian adalah bahasa profesional tanpa kata.",
+"Hari yang sibuk adalah tanda dapur kita dipercaya tamu.",
+"Tanya jika ragu, catat jika yakin, periksa sebelum menutup.",
+"Tim yang saling jaga melewati jam tersibuk dengan tenang.",
+"Bahan terbaik tak berarti apa-apa tanpa tangan yang peduli.",
+"Sedikit lebih teliti hari ini, jauh lebih ringan di akhir bulan.",
+"Pelayanan terbaik dimulai dari persiapan yang matang.",
+"Terima kasih sudah menjaga standar, sekecil apa pun tugasnya.",
+"Angka tidak berbohong, mari buat catatannya jujur.",
+"Pelan-pelan asal rapi, lama-lama jadi cepat.",
+"Hari baru, stok baru, semangat baru.",
+"Kualitas dibangun dari kebiasaan kecil yang diulang setiap hari."];
+let DW={d:null,at:0,loading:false,err:"",hpp:false}, TR={n:14};
+const _dashHpp=V.dash;
+
+const rpS=n=>{n=Math.round(n);const a=Math.abs(n),s=n<0?"-":"";
+  return s+(a>=1e9?(a/1e9).toLocaleString("id-ID",{maximumFractionDigits:1})+" M":a>=1e6?(a/1e6).toLocaleString("id-ID",{maximumFractionDigits:1})+" jt":a>=1e3?Math.round(a/1e3)+" rb":String(a))};
+const cssUrl=u=>String(u||"").replace(/['"()\s]/g,c=>"%"+c.charCodeAt(0).toString(16).toUpperCase());
+const dayDiff=(iso)=>{const a=new Date(iso+"T00:00:00"),b=new Date(today()+"T00:00:00");return Math.round((b-a)/864e5)};
+function agoTxt(t){
+  const d=new Date(t);if(isNaN(d))return esc(t);
+  const m=Math.round((Date.now()-d.getTime())/6e4);
+  if(m<1)return "baru saja";if(m<60)return m+" mnt lalu";
+  if(m<1440)return Math.floor(m/60)+" jam lalu";
+  return d.toLocaleDateString("id-ID",{day:"numeric",month:"short"})+" "+d.toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"}).replace(".",":");
+}
+const ACT={"SIMPAN IN":"Barang Masuk","SIMPAN TRF":"Transfer","SIMPAN OUT":"Barang Keluar","SIMPAN SO":"Stock Opname","SIMPAN MFG":"Manufacture","SIMPAN JUAL":"Penjualan",
+ "PO BARU":"PO Baru","TERIMA PO":"PO Diterima","VOID":"Koreksi Dokumen","CLOSING":"Closing","OPNAME HARIAN":"Hitungan Harian","SO TANPA SELISIH":"SO Tanpa Selisih",
+ "ITEM BARU":"Item Baru","ITEM UBAH":"Item Diubah","BOM BARU":"Resep Baru","BOM UBAH":"Resep Diubah","BOM HAPUS":"Resep Dihapus","KONVERSI BARU":"Konversi Baru","KONVERSI HAPUS":"Konversi Dihapus",
+ "SUPPLIER BARU":"Supplier Baru","SUPPLIER HAPUS":"Supplier Dihapus","MAP MENU":"Pemetaan Menu","MAP MENU ISI":"Pemetaan Menu","MAP KATEGORI ISI":"Pemetaan Kategori"};
+
+/* ---- Hero: gambar perusahaan + sapaan + kata motivasi ---- */
+function dwHero(){
+  const b=(DW.d&&DW.d.brand)||{name:"ERP Bar & Kitchen",logo:"",banner:""};
+  const now=new Date(),hr=now.getHours(),gr=hr<11?"Selamat pagi":hr<15?"Selamat siang":hr<18?"Selamat sore":"Selamat malam";
+  const doy=Math.floor((now-new Date(now.getFullYear(),0,0))/864e5),q=QUOTES[doy%QUOTES.length];
+  const ini=String(b.name||"E").split(/\s+/).filter(w=>/[A-Za-z0-9]/.test(w)).map(w=>w[0]).join("").slice(0,2).toUpperCase();
+  const who=sessionPIC.trim()?", "+esc(sessionPIC.trim()):"";
+  return `<div class="hero${b.banner?" img":""}" ${b.banner?`style="background-image:url(${cssUrl(b.banner)})"`:""}>
+  <div class="top">${b.logo?`<img class="logo" src="${esc(b.logo)}" alt="" onerror="this.style.display='none'">`:`<div class="logo ini">${esc(ini)}</div>`}
+  <div><div class="gr">${gr}${who}</div><div class="nm">${esc(b.name)}</div><div class="dt">${esc(now.toLocaleDateString("id-ID",{weekday:"long",day:"numeric",month:"long",year:"numeric"}))}</div></div>
+  <button onclick="DW.at=0;dashInit(true)" title="Perbarui widget">&#x21bb;</button></div>
+  <div class="q">&ldquo;${esc(q)}&rdquo;</div></div>`;
+}
+
+/* ---- Jadwal / in charge hari ini ---- */
+function dwSched(){
+  const d=DW.d,s=d&&d.sched,head='<h3>Siapa yang Bertugas Hari Ini</h3>';
+  if(!d)return `<div class="wd">${head}${DW.err?`<p class="mu">${esc(DW.err)}</p>`:'<p class="mu">Memuat jadwal...</p>'}</div>`;
+  if(!s||!s.ok)return `<div class="wd">${head}<div class="warn" style="margin:0">${esc((s&&s.err)||"Jadwal belum tersedia.")}</div><p class="sm">Cek dengan menjalankan <b>tesJadwal()</b> di editor Apps Script.</p></div>`;
+  const gs=s.groups.map(g=>`<div style="margin-bottom:10px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:4px"><b>Masuk ${esc(g.t)}</b>${g.now?'<span class="tag">Sedang bertugas</span>':""}<span class="sm">${g.people.length} orang</span></div>
+   <div class="ls">${g.people.map(p=>`<div class="li" style="padding:5px 0"><div>${esc(p.n)}${p.dept?` <span class="sm">· ${esc(p.dept)}</span>`:""}${p.role?` <span class="sm">· ${esc(p.role)}</span>`:""}</div>${p.lead?'<span class="tag wr">In charge</span>':""}</div>`).join("")}</div></div>`).join("");
+  return `<div class="wd">${head}${gs||'<p class="mu">Tidak ada yang terjadwal masuk hari ini.</p>'}${s.off&&s.off.length?`<p class="sm">Libur / off: ${s.off.map(esc).join(", ")}</p>`:""}</div>`;
+}
+
+/* ---- PO belum diterima ---- */
+function dwPo(){
+  const d=DW.d,head=n=>`<h3>PO Belum Diterima${n?` <span class="tag ${n>0?"wr":""}">${n} PO</span>`:""}<a href="javascript:void(0)" onclick="go('po_history')">Riwayat PO &rarr;</a></h3>`;
+  if(!d)return `<div class="wd">${head(0)}<p class="mu">${DW.err?esc(DW.err):"Memuat..."}</p></div>`;
+  if(d.errs&&d.errs.po)return `<div class="wd">${head(0)}<p class="mu">${esc(d.errs.po)}</p></div>`;
+  const p=d.po||{docs:[],nDocs:0,rows:0};
+  if(!p.nDocs)return `<div class="wd">${head(0)}<p class="mu">Semua PO sudah diterima. &#10003;</p></div>`;
+  return `<div class="wd">${head(p.nDocs)}<div class="ls">${p.docs.map(x=>{
+    const age=dayDiff(x.d),cls=age>=3?"bad":age>=1?"wr":"";
+    return `<div class="li" style="cursor:pointer" onclick="go('po_history')"><div><b>${esc(x.doc)}</b>${x.sup?` <span class="sm">· ${esc(x.sup)}</span>`:""}<div class="sm">${esc(x.items.join(", "))}${x.pending>x.items.length?` +${x.pending-x.items.length} lagi`:""}</div><div class="sm">${x.pending} dari ${x.total} barang belum datang</div></div><span class="tag ${cls}">${age<=0?"hari ini":age+" hari"}</span></div>`}).join("")}</div>${p.nDocs>p.docs.length?`<p class="sm">+${p.nDocs-p.docs.length} PO lain di Riwayat PO.</p>`:""}</div>`;
+}
+
+/* ---- Stok gudang mendekati 0 (dihitung di browser dari data stok yang sudah dimuat) ---- */
+function dwLow(){
+  const L="Gudang",cut=localISO(new Date(Date.now()-14*864e5)),use=new Map(),seen=new Set(),mn=(DW.d&&DW.d.minStok)||{};
+  S.open.forEach(o=>{if(o.l==L&&o.q>0)seen.add(o.k)});
+  S.log.forEach(x=>{
+    if(x.l!=L)return;if(x.q>0)seen.add(x.k);
+    if(x.d>=cut&&x.q<0&&x.t!="Opname"&&x.t!="Stok Awal"&&!/^VOID-/.test(x.doc||""))use.set(x.k,(use.get(x.k)||0)-x.q);
+  });
+  const rows=[];
+  seen.forEach(k=>{
+    const it=It(k);if(!it)return;
+    const s=stk(L,k),perDay=(use.get(k)||0)/14,days=perDay>0?s/perDay:null,m=mn[k]||0;
+    const habis=s<=0,low=m>0&&s<=m,cover=days!==null&&days<=7;
+    if(!(habis||low||cover))return;
+    rows.push({it,s,days,m,habis,low});
+  });
+  rows.sort((a,b)=>(b.habis-a.habis)||((a.days===null?1e9:a.days)-(b.days===null?1e9:b.days))||(a.s-b.s));
+  const top=rows.slice(0,8);
+  return `<div class="wd"><h3>Stok Gudang Mendekati 0${rows.length?` <span class="tag ${rows.some(r=>r.habis)?"bad":"wr"}">${rows.length} item</span>`:""}<a href="javascript:void(0)" onclick="SL='Gudang';ST.d='';go('stok')">Lihat stok &rarr;</a></h3>
+  ${top.length?`<div class="ls">${top.map(r=>`<div class="li" style="cursor:pointer" data-k="${esc(r.it.k)}" onclick="SL='Gudang';kartuStok(this.dataset.k)"><div><b>${esc(r.it.n)}</b><div class="sm">${r.m>0?"Minimum "+fmt(r.m)+" "+esc(r.it.u)+" · ":""}${r.habis?"perlu segera diisi ulang":r.days!==null?"perkiraan habis ±"+fmt(r.days>=10?Math.round(r.days):Math.round(r.days*10)/10)+" hari lagi":"belum ada data pemakaian 14 hari terakhir"}</div></div><span class="tag ${r.habis?"bad":"wr"}">${r.habis?(r.s<0?"Minus ":"Habis ")+fmt(r.s):fmt(r.s)} ${esc(r.it.u)}</span></div>`).join("")}</div>${rows.length>top.length?`<p class="sm">+${rows.length-top.length} item lain di menu Stok Realtime.</p>`:""}`
+  :'<p class="mu">Tidak ada item gudang yang mendekati habis. &#10003;</p>'}
+  <p class="sm" style="margin-top:8px">Dihitung dari stok gudang saat ini: sudah habis/minus, di bawah <b>Min Stok</b> (kolom opsional di Master Item), atau diperkirakan habis dalam 7 hari berdasarkan pemakaian 14 hari terakhir.</p></div>`;
+}
+
+/* ---- Tren penjualan (dari sheet SALES HARIAN) ---- */
+function dwTrend(){
+  const n=TR.n,now=new Date(),by=new Map(),h=S.salesH||{};
+  (h.rows||[]).forEach(r=>by.set(r.d,(by.get(r.d)||0)+r.a));
+  const day=i=>{const d=new Date(now.getFullYear(),now.getMonth(),now.getDate()-i),k=localISO(d);return {k,d,v:by.get(k)||0,has:by.has(k)}};
+  const cur=[],prev=[];for(let i=n-1;i>=0;i--)cur.push(day(i));for(let i=2*n-1;i>=n;i--)prev.push(day(i));
+  const tot=cur.reduce((a,x)=>a+x.v,0),ptot=prev.reduce((a,x)=>a+x.v,0),act=cur.filter(x=>x.has).length||0,avg=act?tot/act:0;
+  const best=cur.reduce((a,x)=>x.v>a.v?x:a,{v:0}),chg=ptot>0?(tot-ptot)/ptot*100:null;
+  const chips=`<div class="chips">${[7,14,30].map(x=>`<button class="${x==n?"on":""}" onclick="TR.n=${x};dashFill()">${x} hari</button>`).join("")}</div>`;
+  const head=`<h3>Tren Penjualan <a href="javascript:void(0)" onclick="go('sales')">Laporan &rarr;</a></h3>`;
+  if(!h.exists||!(h.rows||[]).length)return `<div class="wd w2 tr">${head}<p class="mu">Belum ada data di sheet <b>SALES HARIAN</b>. Tempel laporan malam untuk menampilkan grafik.</p></div>`;
+  if(!tot&&!ptot)return `<div class="wd w2 tr">${head}${chips}<p class="mu">Tidak ada penjualan tercatat pada ${n} hari terakhir (data terakhir: ${esc(h.to||"-")}).</p></div>`;
+  const W=600,H=170,pt=16,pb=22,max=Math.max(...cur.map(x=>x.v),1),bw=W/n,g=Math.min(6,bw*.25);
+  const bars=cur.map((x,i)=>{
+    const hh=Math.max(x.v?2:0,x.v/max*(H-pt-pb)),y=H-pb-hh,last=i==n-1;
+    return `<rect x="${(i*bw+g/2).toFixed(1)}" y="${y.toFixed(1)}" width="${Math.max(1,bw-g).toFixed(1)}" height="${hh.toFixed(1)}" rx="2" fill="${last?"#f08a5d":"#0b5d55"}" opacity="${x.has?1:.25}"><title>${x.d.toLocaleDateString("id-ID",{weekday:"short",day:"numeric",month:"short"})}: ${x.has?"Rp "+fmt(x.v):"belum ada data"}</title></rect>`;
+  }).join("");
+  const step=n<=7?1:n<=14?2:5;
+  const lbl=cur.map((x,i)=>(n-1-i)%step==0?`<text x="${(i*bw+bw/2).toFixed(1)}" y="${H-6}" text-anchor="middle" font-size="11" fill="#5d6b67">${x.d.getDate()}</text>`:"").join("");
+  const ay=H-pb-avg/max*(H-pt-pb);
+  const mi=cur.indexOf(best),mx=best.v?`<text x="${Math.min(W-30,Math.max(30,mi*bw+bw/2)).toFixed(1)}" y="${(H-pb-best.v/max*(H-pt-pb)-4).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="600" fill="#16221f">${rpS(best.v)}</text>`:"";
+  return `<div class="wd w2 tr">${head}${chips}
+  <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Grafik penjualan ${n} hari terakhir">${bars}${act?`<line x1="0" x2="${W}" y1="${ay.toFixed(1)}" y2="${ay.toFixed(1)}" stroke="#b3261e" stroke-dasharray="4 4" stroke-width="1"/>`:""}${mx}${lbl}</svg>
+  <div class="kv"><div><span class="sm">Total ${n} hari</span><b>Rp ${fmt(tot)}</b></div><div><span class="sm">Rata-rata / hari${act<n?" ("+act+" hari ada data)":""}</span><b>Rp ${fmt(Math.round(avg))}</b></div><div><span class="sm">Hari terbaik</span><b>${best.v?best.d.toLocaleDateString("id-ID",{day:"numeric",month:"short"})+" · "+rpS(best.v):"–"}</b></div>
+  <div><span class="sm">Vs ${n} hari sebelumnya</span><b class="${chg===null?"":chg>=0?"up":"dn"}">${chg===null?"–":(chg>=0?"&#9650; ":"&#9660; ")+Math.abs(chg).toLocaleString("id-ID",{maximumFractionDigits:1})+"%"}</b></div></div>
+  <p class="sm" style="margin:8px 0 0">Garis merah putus-putus = rata-rata harian. Batang oranye = hari ini. Batang pudar = belum ada data (laporan malam belum ditempel).</p></div>`;
+}
+
+/* ---- Aktivitas terakhir ---- */
+function dwAct(){
+  const d=DW.d,head='<h3>Aktivitas Terakhir<a href="javascript:void(0)" onclick="go(\'riw\')">Riwayat &rarr;</a></h3>';
+  if(!d)return `<div class="wd">${head}<p class="mu">${DW.err?esc(DW.err):"Memuat..."}</p></div>`;
+  if(d.errs&&d.errs.act)return `<div class="wd">${head}<p class="mu">${esc(d.errs.act)}</p></div>`;
+  const r=d.recent||[];
+  if(!r.length)return `<div class="wd">${head}<p class="mu">Belum ada aktivitas tercatat.</p></div>`;
+  return `<div class="wd">${head}<div class="ls">${r.map(x=>`<div class="li"><div><b>${esc(ACT[x.act]||x.act)}</b>${x.doc?` <span class="sm">· ${esc(x.doc)}</span>`:""}<div class="sm">${x.pic?esc(x.pic)+" · ":""}${esc(x.det)}</div></div><span class="sm" style="white-space:nowrap">${agoTxt(x.t)}</span></div>`).join("")}</div></div>`;
+}
+
+function dashBody(){return dwHero()+dwSched()+dwPo()+dwLow()+dwAct()+dwTrend()}
+function dashFill(){const e=$("#dw");if(e)e.innerHTML=dashBody()}
+function dashInit(force){
+  if(DW.loading)return;
+  if(!force&&DW.d&&Date.now()-DW.at<6e4){dashFill();return}
+  DW.loading=true;
+  google.script.run
+    .withSuccessHandler(r=>{DW.loading=false;DW.d=r||null;DW.at=Date.now();DW.err="";dashFill()})
+    .withFailureHandler(e=>{
+      DW.loading=false;DW.at=Date.now();
+      const m=errMsg(e);
+      DW.err=/not found|tidak ditemukan|getDashboardWidgets/i.test(m)?"Fungsi getDashboardWidgets belum ada. Tambahkan file Dashboard.gs di Apps Script lalu deploy ulang.":"Gagal memuat widget: "+m;
+      dashFill();
+    })
+    .getDashboardWidgets();
+}
+V.dash=function(){
+  const hpp=_dashHpp().replace("<h2>Dashboard HPP</h2>","");
+  return `<div class="dg" id="dw">${dashBody()}</div>
+  <details class="dd" ${DW.hpp?"open":""} ontoggle="DW.hpp=this.open"><summary>Dashboard HPP &amp; Penjualan Outlet</summary>${hpp}</details>`;
+};
+AF.dash=()=>dashInit();
+
+// Tandai tombol aktif pada bar bawah (HP)
+const _hdr0=hdr;
+hdr=function(){_hdr0();document.querySelectorAll("#bb button[data-t]").forEach(b=>b.classList.toggle("on",b.dataset.t==tab))};
+/* akhir JSDASH */
+</script>
