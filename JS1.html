@@ -19,7 +19,7 @@ const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;"
 const sg=q=>(q>0?"+":"")+fmt(q);
 const pf=doc=>String(doc||"").split("-")[0];
 
-let S={items:[],rec:[],log:[],sup:[],conversions:[],open:[],closeDate:"",posLog:[],pos:null,posErr:"",posAt:0,salesH:{rows:[],exists:false},salesD:{rows:[],exists:false}}, tab="stok", RD=null;
+let S={items:[],rec:[],log:[],sup:[],conversions:[],open:[],closeDate:"",posLog:[],pos:null,posErr:"",posAt:0,salesH:{rows:[],exists:false},salesD:{rows:[],exists:false}}, tab="dash", RD=null;
 let H={rows:[],loaded:false}, J={rows:[],bad:[]}, sessionPIC="", sessionShift="Shift 1";
 let SL="Semua", MX={r:"",ov:{},rm:{},ex:[]}, POH={rows:[],loaded:false};
 let busy=false, loading=false, saveTick=0, lastLoad=0, adminPin="", EXP=false, GN=0, MB=null;
@@ -129,7 +129,7 @@ function run(fn,args,ok){
     adminAt=Date.now();
   }
   const r=google.script.run
-    .withSuccessHandler(res=>{busy=false;saveTick++;ok(res||{})})
+    .withSuccessHandler(res=>{busy=false;saveTick++;if(typeof DW!="undefined")DW.at=0;ok(res||{})})
     .withFailureHandler(e=>{busy=false;const m=String((e&&e.message)||e||"");if(/PIN/.test(m)){adminPin="";adminAt=0;if(isAdmin)adminLock("PIN tidak benar / sesi berakhir.",1)}msg("Gagal: "+errMsg(m),1)});
   r[fn](...args);
 }
@@ -214,7 +214,7 @@ function filt(v){
   const c=$("#fc");if(c)c.textContent=t?(v?n+" dari "+t+" item":t+" item"):"";
 }
 // Pilihan lokasi di setiap form (tanpa nilai awal, harus dipilih sadar agar tidak salah lokasi)
-const locSel=(id,label,attr="",sel="")=>`<label>${label}<select id="${id}" ${attr}><option value="" disabled ${sel?"":"selected"}-- Pilih --</option>${LOCS.map(l=>`<option ${l===sel?"selected":""}>${l}</option>`).join("")}</select></label>`;
+const locSel=(id,label,attr="",sel="")=>`<label>${label}<select id="${id}" ${attr}><option value="" disabled ${sel?"":"selected"}>-- Pilih --</option>${LOCS.map(l=>`<option ${l===sel?"selected":""}>${l}</option>`).join("")}</select></label>`;
 const getLoc=id=>{const e=$("#"+id);return e&&e.value?e.value:""};
 const findRec=v=>{v=(v||"").trim().toLowerCase();return v?S.rec.find(r=>r.n.toLowerCase()==v||r.k.toLowerCase()==v):null};
 // ---- Pengelolaan Sesi Admin ----
@@ -239,5 +239,5 @@ function adminLock(reason,bad){
   if(reason)msg(reason,bad?1:0);
   R();
 }
-/* akhir JS1 */
+/* akhir JS1 (v4.1) */
 </script>
