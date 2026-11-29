@@ -1,0 +1,8 @@
+[build]
+  publish = "public"
+
+[[redirects]]
+  from = "/*"
+  to = "https://script.google.com/macros/s/AKfycbyYuuyWP7hzzh2haIq-KuMOdaYsHivFSbLfQEBrmATpfHe_yuP93pRWBjg8AFmKih7m/exec"
+  status = 302
+  force = true
