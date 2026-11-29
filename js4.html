@@ -1,0 +1,148 @@
+<script>
+// ---- Master data (semua perubahan butuh PIC + PIN admin) ----
+const picHtml=()=>`<label>PIC (Admin)<input type="text" value="${esc(sessionPIC)}" oninput="sessionPIC=this.value" placeholder="Nama PIC"></label>`;
+function mAdmin(){if(!sessionPIC.trim()){msg("Isi nama PIC dulu.",1);return null}return askPin("mengubah master data")}
+let MK="";
+function itemForm(k){
+  if(!sessionPIC.trim()){msg("Isi nama PIC dulu.",1);return}
+  const it=k?It(k):null,units=[...new Set(S.items.map(i=>i.u))];MK=it?it.k:"";
+  openMdl(it?"Edit Item":"Item Baru",`<div class="f">
+  <label>Kode<input id="mk" value="${esc(it?it.k:"")}" ${it?"disabled":""} placeholder="Kosong = otomatis" maxlength="30"></label>
+  <label>Nama<input id="mn" value="${esc(it?it.n:"")}" maxlength="80"></label>
+  <label>Satuan dasar<input id="mu" list="dlu" value="${esc(it?it.u:"")}" ${it?"disabled":""} maxlength="15" placeholder="mis. Gr, Ml, Pcs"><datalist id="dlu">${units.map(u=>`<option value="${esc(u)}">`).join("")}</datalist></label>
+  <label>Harga per satuan (Rp)<input id="mh" type="number" min="0" step="any" value="${it?it.p:0}"></label></div>
+  ${it?'<p class="mu">Kode dan satuan dasar dikunci agar riwayat stok tetap benar.</p>':""}
+  <button class="p" onclick="itemSave()">Simpan</button>`);
+}
+function itemSave(){
+  const edit=!!MK,nama=$("#mn").value.trim(),satuan=$("#mu").value.trim(),harga=+$("#mh").value||0;
+  if(!nama){msg("Nama wajib diisi.",1);return}
+  if(!edit&&!satuan){msg("Satuan dasar wajib diisi.",1);return}
+  const pin=mAdmin();if(!pin)return;
+  const req=edit?{kode:MK,nama,harga}:{kode:$("#mk").value.trim(),nama,satuan,harga};
+  run(edit?"updateItem":"addItem",[req,sessionPIC,pin],r=>{closeMdl();msg(edit?"Item diperbarui":"Item ditambahkan: "+(r.kode||""));load()});
+}
+
+const bomRow=(l,i)=>`<tr><td><input id="bk-${i}" list="dl" value="${esc((It(l.b)||{}).n||l.b)}" oninput="bomU(${i})" style="min-width:200px"><td class="r"><input id="bq-${i}" class="n" type="number" min="0" step="any" value="${esc(l.q)}"><td id="bu-${i}" class="mu">${esc(un(l.b)||"–")}<td><button onclick="bomRm(${i})">&times;</button></tr>`;
+function bomEditor(){
+  const r=MB;
+  return `<h2>${r.isNew?"Resep Baru":"Edit Resep"}</h2><div class="f">${picHtml()}
+  <label>Item hasil (kode / nama)<input id="bhk" list="dl" value="${esc(r.k)}" ${r.isNew?"":"disabled"} oninput="bomHasil()"></label>
+  <label>Nama resep<input id="bhn" value="${esc(r.n)}" maxlength="80"></label>
+  <label>Hasil per batch <span id="bhu" class="mu">(${esc(un(r.k))})</span><input id="bhy" type="number" min="0" step="any" value="${esc(r.y)}"></label></div>
+  <h3>Bahan</h3><div class="sc"><table><tr><th>Bahan<th class="r">Qty per batch<th>Satuan<th></tr><tbody id="bl">${r.L.map(bomRow).join("")}</tbody></table></div>
+  <button onclick="bomAdd()">+ Bahan</button> <button class="p" onclick="bomSave()">Simpan Resep</button> <button onclick="MB=null;R()">Batal</button> ${r.isNew?"":'<button class="d" onclick="bomDel()">Hapus Resep</button>'}${DL()}`;
+}
+function bomEdit(k){
+  if(!sessionPIC.trim()){msg("Isi nama PIC dulu.",1);return}
+  const r=k&&S.rec.find(x=>x.k==k);
+  MB=r?{k:r.k,n:r.n,y:r.y,isNew:false,L:r.L.map(l=>({b:l.b,q:l.q}))}:{k:"",n:"",y:1,isNew:true,L:[{b:"",q:""},{b:"",q:""},{b:"",q:""}]};
+  R();
+}
+function bomSync(){
+  MB.n=$("#bhn").value;MB.y=$("#bhy").value;if(MB.isNew)MB.k=$("#bhk").value;
+  MB.L=MB.L.map((l,i)=>({b:$("#bk-"+i).value,q:$("#bq-"+i).value}));
+}
+function bomHasil(){const it=pick($("#bhk").value);$("#bhu").textContent=it?"("+it.u+")":"";if(it&&!$("#bhn").value)$("#bhn").value=it.n}
+function bomU(i){const it=pick($("#bk-"+i).value);$("#bu-"+i).textContent=it?it.u:"–"}
+function bomAdd(){bomSync();MB.L.push({b:"",q:""});R()}
+function bomRm(i){bomSync();MB.L.splice(i,1);if(!MB.L.length)MB.L.push({b:"",q:""});R()}
+function bomSave(){
+  bomSync();
+  const h=pick(MB.k);if(!h){msg("Item hasil tidak ditemukan di Master Item.",1);return}
+  const y=+MB.y;if(!(y>0)){msg("Hasil per batch harus > 0.",1);return}
+  const lines=[];
+  for(const l of MB.L){
+    if(!l.b.trim()&&!l.q)continue;
+    const it=pick(l.b),q=+l.q;
+    if(!it){msg("Bahan tidak ditemukan: "+l.b,1);return}
+    if(!(q>0)){msg("Qty harus > 0 untuk "+it.n,1);return}
+    if(it.k==h.k){msg("Bahan tidak boleh sama dengan item hasil.",1);return}
+    if(lines.some(x=>x.b==it.k)){msg("Bahan ganda: "+it.n,1);return}
+    lines.push({b:it.k,q});
+  }
+  if(!lines.length){msg("Isi minimal satu bahan.",1);return}
+  const pin=mAdmin();if(!pin)return;
+  run("saveBOM",[{k:h.k,n:(MB.n||h.n).trim(),y,lines,isNew:MB.isNew},sessionPIC,pin],()=>{MB=null;msg("Resep tersimpan");load()});
+}
+function bomDel(){
+  if(!confirm("Hapus resep "+MB.n+"? Riwayat produksi lama tidak ikut terhapus."))return;
+  const pin=mAdmin();if(!pin)return;
+  run("deleteBOM",[MB.k,sessionPIC,pin],()=>{MB=null;msg("Resep dihapus");load()});
+}
+
+function convAdd(){
+  const it=pick($("#ck").value),u=$("#cu").value.trim(),m=+$("#cm").value;
+  if(!sessionPIC.trim()){msg("Isi nama PIC dulu.",1);return}
+  if(!it){msg("Barang tidak ditemukan.",1);return}
+  if(!u){msg("Isi satuan baru.",1);return}
+  if(!(m>0)){msg("Pengali harus > 0.",1);return}
+  const pin=mAdmin();if(!pin)return;
+  run("addConversion",[{k:it.k,u,m},sessionPIC,pin],()=>{msg("Konversi ditambahkan");load()});
+}
+function convDel(k,u){
+  if(!confirm("Hapus konversi "+u+" untuk "+((It(k)||{}).n||k)+"?"))return;
+  const pin=mAdmin();if(!pin)return;
+  run("deleteConversion",[{k,u},sessionPIC,pin],()=>{msg("Konversi dihapus");load()});
+}
+function supAdd(){
+  const n=$("#sn").value.trim();
+  if(!n){msg("Isi nama supplier.",1);return}
+  const pin=mAdmin();if(!pin)return;
+  run("addSupplier",[n,sessionPIC,pin],()=>{msg("Supplier ditambahkan");load()});
+}
+function supDel(n){
+  if(!confirm("Hapus supplier "+n+"?"))return;
+  const pin=mAdmin();if(!pin)return;
+  run("deleteSupplier",[n,sessionPIC,pin],()=>{msg("Supplier dihapus");load()});
+}
+
+// ---- Muat data & sinkronisasi ----
+function apply(d){
+  S.items=d.items||[];S.rec=d.recipes||[];S.log=d.logs||[];S.conversions=d.conversions||[];
+  S.open=d.open||[];S.closeDate=d.closeDate||"";S.sup=d.sup||[];
+  S.salesH=d.salesH||{rows:[],exists:false};S.salesD=d.salesD||{rows:[],exists:false};
+  SC.n=-1;SA.sig="";lastLoad=Date.now();
+}
+function showFail(t){$("#v").innerHTML=`<div class="warn">${esc(t)}</div><button class="p" onclick="load()">Coba lagi</button>`}
+function load(){
+  let done=false;
+  $("#v").innerHTML='<p style="text-align:center;padding:20px">Memuat data sistem...</p>';
+  const to=setTimeout(()=>{if(!done){done=true;showFail("Server tidak merespons (30 detik). Periksa koneksi lalu coba lagi.")}},30000);
+  google.script.run
+    .withSuccessHandler(d=>{
+      if(done)return;done=true;clearTimeout(to);
+      if(!d){showFail("Data kosong dari server.");return}
+      apply(d);H.loaded=false;
+      if(d.error)msg("Peringatan server: "+errMsg(d.error),1);
+      R();loadPos();
+    })
+    .withFailureHandler(e=>{if(done)return;done=true;clearTimeout(to);showFail("Gagal memuat: "+errMsg(e))})
+    .getInitialData();
+}
+// Muat ulang senyap: form yang sedang diisi tidak dihapus, hanya pratinjau/tabel yang dihitung ulang
+function refresh(manual){
+  if(busy||loading)return;
+  loading=true;const tick=saveTick;if(manual)msg("Memuat ulang...");
+  let done=false;
+  const to=setTimeout(()=>{if(!done){done=true;loading=false;if(manual)msg("Server tidak merespons (30 detik).",1)}},30000);
+  google.script.run
+    .withSuccessHandler(d=>{
+      if(done)return;done=true;clearTimeout(to);loading=false;
+      if(!d||d.error){if(manual)msg((d&&d.error)||"Gagal memuat ulang.",1);return}
+      if(tick!==saveTick){if(manual)msg("Ada penyimpanan baru, coba lagi.",1);return}
+      apply(d);
+      if(["stok","pos","hpp","dash"].includes(tab))R();else if(["tf","mf"].includes(tab))AF[tab]();else if(tab=="riw"&&!RD)lh();
+      loadPos();
+      if(manual)msg("Data diperbarui");
+    })
+    .withFailureHandler(e=>{if(done)return;done=true;clearTimeout(to);loading=false;if(manual)msg("Gagal memuat ulang: "+errMsg(e),1)})
+    .getInitialData();
+}
+setInterval(()=>{if(!document.hidden&&lastLoad&&Date.now()-lastLoad>18e4)refresh()},30000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&lastLoad&&Date.now()-lastLoad>6e4)refresh()});
+const __miss=[["JS1",typeof gAdd],["JS2",typeof V],["JS3",typeof saveIn],["JSPOS",typeof hppData],["JS4",typeof itemForm]].filter(x=>x[1]=="undefined").map(x=>x[0]);
+if(__miss.length)document.getElementById("v").innerHTML='<div class="warn">File belum lengkap / gagal dimuat: '+__miss.join(", ")+'. Tempel ulang file tersebut utuh dari awal sampai baris terakhir.</div>';
+else{hdr();load();}
+/* akhir JS4 */
+</script>

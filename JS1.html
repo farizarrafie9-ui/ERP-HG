@@ -1,0 +1,243 @@
+<script>
+const LOCS=["Gudang","Bar","Kitchen","Bakery"],
+NAV=[["Dashboard","dash"],["Stok Realtime","stok"],
+ {g:"Purchasing",i:[["Barang Datang","masuk"],["Purchase Order","po"],["Riwayat PO","po_history"],["Rincian Pembelian","beli"]]},
+ {g:"Inventory",i:[["Transfer Mutasi","tf"],["Stock Opname","so"]]},
+ {g:"Production",i:[["Manufacture","mf"],["Penjualan POS","pos"]]},
+ {g:"Master",i:[["Item","m_item"],["Resep (BOM)","m_bom"],["Konversi Satuan","m_conv"],["Supplier","m_sup"]]},
+ {g:"Report",i:[["Riwayat","riw"],["Laporan Penjualan","sales"],["Penjualan per Item","itm"],["Laporan HPP","hpp"],["Laporan & Closing","lap"]]}],
+OUTS=["Kalibrasi","Test Food","Waste / Spoil","Guest Compliment","Staff Meal","Expired","Lainnya"],
+JENIS={IN:"Barang Masuk",TRF:"Transfer",OUT:"Keluar",MFG:"Manufacture",JUAL:"Penjualan",SO:"Opname",VOID:"Koreksi"};
+const isOut=d=>OUTS.indexOf(d)>=0;
+const $=s=>document.querySelector(s);
+const localISO=d=>new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+const today=()=>localISO(new Date());
+const nextDay=s=>{if(!s)return "";const d=new Date(s+"T00:00:00");d.setDate(d.getDate()+1);return localISO(d)};
+const fmt=n=>Number(n).toLocaleString("id-ID",{maximumFractionDigits:2});
+const fmt4=n=>Number(n).toLocaleString("id-ID",{maximumFractionDigits:4});
+const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const sg=q=>(q>0?"+":"")+fmt(q);
+const pf=doc=>String(doc||"").split("-")[0];
+
+let S={items:[],rec:[],log:[],sup:[],conversions:[],open:[],closeDate:"",posLog:[],pos:null,posErr:"",posAt:0,salesH:{rows:[],exists:false},salesD:{rows:[],exists:false}}, tab="stok", RD=null;
+let H={rows:[],loaded:false}, J={rows:[],bad:[]}, sessionPIC="", sessionShift="Shift 1";
+let SL="Semua", MX={r:"",ov:{},rm:{},ex:[]}, POH={rows:[],loaded:false};
+let busy=false, loading=false, saveTick=0, lastLoad=0, adminPin="", EXP=false, GN=0, MB=null;
+let GP=false;
+// Mode admin (Stock Opname hanya untuk admin) + state Stock Opname / Manufacture / Stok harian
+let isAdmin=false, adminAt=0, SOV={}, SOM=null, SOD={rows:[],loaded:false,err:"",noLoc:false}, MFP=null, ST={d:""};
+const ADMIN_TTL=15*60*1000; // sesi admin otomatis kedaluwarsa setelah 15 menit
+const errMsg=e=>{const m=String((e&&e.message)||e||"").split("\n")[0].replace(/^Error:\s*/,"");return m.length>160?m.slice(0,160)+"…":m};
+const docOf=r=>r&&r.doc?r.doc:"(tanpa nomor)";
+const FQ={stok:"",so:"",item:"",bom:""}, LP={from:today(),to:today(),dept:"Semua",jenis:""};
+
+const It=k=>S.items.find(i=>i.k==k), un=k=>It(k)?It(k).u:"";
+const pick=v=>{v=(v||"").trim().toLowerCase();return v?S.items.find(i=>i.k.toLowerCase()==v||i.n.toLowerCase()==v):null};
+const DL=()=>`<datalist id="dl">${S.items.map(i=>`<option value="${esc(i.n)}">${esc(i.k)}</option>`).join("")}</datalist>`;
+
+// Saldo stok = saldo closing + log setelahnya; di-index sekali per perubahan data
+let SC={n:-1,m:new Map()};
+const stk=(l,k)=>{
+  const sig=S.log.length+":"+S.posLog.length;
+  if(SC.n!==sig){
+    SC.m=new Map();
+    for(const o of S.open)SC.m.set(o.l+"|"+o.k,o.q);
+    for(const x of S.log.concat(S.posLog)){const key=x.l+"|"+x.k;SC.m.set(key,(SC.m.get(key)||0)+x.q)}
+    SC.n=sig;
+  }
+  return Math.round((SC.m.get(l+"|"+k)||0)*1e4)/1e4;
+};
+// Saldo stok pada akhir tanggal d (untuk cek stok harian & opname bertanggal)
+let SA={sig:"",m:new Map()};
+const stkAt=(l,k,d)=>{
+  if(!d)return stk(l,k);
+  const sig=S.log.length+":"+S.posLog.length+":"+d;
+  if(SA.sig!==sig){
+    SA.m=new Map();
+    for(const o of S.open)SA.m.set(o.l+"|"+o.k,o.q);
+    for(const x of S.log.concat(S.posLog)){if(x.d>d)continue;const key=x.l+"|"+x.k;SA.m.set(key,(SA.m.get(key)||0)+x.q)}
+    SA.sig=sig;
+  }
+  return Math.round((SA.m.get(l+"|"+k)||0)*1e4)/1e4;
+};
+const totStk=k=>LOCS.reduce((a,l)=>a+Math.max(stk(l,k),0),0);
+
+// ---- Multi-satuan ----
+// Satuan dasar + "Kemasan" (otomatis dari kolom Unit Cost / isi per kemasan di Master Item) + satuan dari sheet KONVERSI
+const packOf=k=>{const it=It(k);return it&&it.c>1?it.c:0};
+const getItemUnits=k=>{
+  const it=It(k);if(!it)return[];
+  const u=[it.u||"Pcs"],cv=S.conversions.filter(c=>c&&c.k===k);
+  if(packOf(k)&&!cv.some(c=>c.u==="Kemasan"))u.push("Kemasan");
+  cv.forEach(c=>{if(c.u&&!u.includes(c.u))u.push(c.u)});
+  return u;
+};
+const getMultiplier=(k,unit)=>{
+  const it=It(k);if(!it||it.u===unit)return 1;
+  const c=S.conversions.find(c=>c&&c.k===k&&c.u===unit);
+  if(c)return Number(c.m)||1;
+  if(unit==="Kemasan"&&packOf(k))return packOf(k);
+  return 1;
+};
+const defUnit=k=>{const it=It(k);if(!it)return "";return getItemUnits(k).includes("Kemasan")?"Kemasan":it.u};
+function renderUnitSelect(code,sel,i){
+  const u=getItemUnits(code),it=It(code);
+  if(u.length<=1)return `<span style="font-size:13px">${esc(u[0]||"Pcs")}</span>`;
+  return `<select id="gu-${i}" style="min-width:90px" onchange="gUch(${i})">${u.map(x=>`<option value="${esc(x)}" ${x===sel?"selected":""}>${esc(x==="Kemasan"&&packOf(code)&&!S.conversions.some(c=>c&&c.k===code&&c.u==="Kemasan")?"Kemasan (isi "+fmt(packOf(code))+" "+it.u+")":x)}</option>`).join("")}</select>`;
+}
+
+const sessionHtml=(onDate,maxDate)=>`
+<label>Shift<select id="shift" onchange="sessionShift=this.value">${["Shift 1","Shift 2","Shift 3"].map(s=>`<option ${s==sessionShift?"selected":""}>${s}</option>`).join("")}</select></label>
+<label>PIC (Admin)<input id="pic" type="text" value="${esc(sessionPIC)}" oninput="sessionPIC=this.value" placeholder="Nama PIC"></label>
+<label>Tanggal<input type="date" id="d" value="${today()}" ${maxDate?`max="${maxDate}"`:""} ${S.closeDate?`min="${nextDay(S.closeDate)}"`:""} ${onDate?`onchange="${onDate}"`:""}></label>
+<hr style="width:100%;border:0;border-top:1px dashed var(--ln);margin:6px 0">`;
+
+let tm;
+function msg(t,bad){const e=$("#m");if(!e)return;e.textContent=t;e.className=bad?"bad":"";e.style.display="block";clearTimeout(tm);tm=setTimeout(()=>e.style.display="none",3500)}
+function validateSession(){
+  if(!sessionPIC.trim()){msg("Isi nama PIC dulu.",1);return false}
+  const d=$("#d");
+  if(d&&(!d.value||d.value<=S.closeDate)){msg("Tanggal harus setelah closing ("+(S.closeDate||"-")+").",1);return false}
+  return true;
+}
+function use(r,b){return r&&r.L?r.L.map(l=>({b:l.b,n:l.n,q:l.q*b,u:l.u})).filter(m=>m.q>0):[]}
+// Urai bahan setengah jadi sampai bahan baku (maks 5 tingkat, anti-siklus)
+function expandUse(r,b,deep,depth=0,seen=[]){
+  const seen2=[...seen,r.k],out=[];
+  use(r,b).forEach(m=>{
+    const sub=deep&&depth<5&&!seen2.includes(m.b)&&S.rec.find(x=>x.k==m.b);
+    if(sub)out.push(...expandUse(sub,m.q/(sub.y||1),true,depth+1,seen2));else out.push(m);
+  });
+  return out;
+}
+function closeMdl(){$("#mdl").style.display="none"}
+function openMdl(t,html){$("#mdl-t").textContent=t;$("#mdl-b").innerHTML=html;$("#mdl").style.display="flex"}
+function askPin(why){
+  if(adminPin&&Date.now()-adminAt<ADMIN_TTL)return adminPin;
+  if(adminPin)adminLock("Sesi admin berakhir. Masukkan PIN lagi untuk "+why+".",1);
+  const p=prompt("PIN admin untuk "+why+":");
+  if(p){adminPin=p;adminAt=Date.now()}
+  return p||null;
+}
+
+// Pemanggil server tunggal: cegah klik ganda + error terpusat
+function run(fn,args,ok){
+  if(busy){msg("Masih memproses, tunggu sebentar.",1);return}
+  busy=true;msg("Memproses...");
+  if(isAdmin){
+    if(!adminPin||Date.now()-adminAt>ADMIN_TTL){busy=false;adminLock("Sesi admin berakhir. Masuk lagi dengan PIN.",1);return}
+    adminAt=Date.now();
+  }
+  const r=google.script.run
+    .withSuccessHandler(res=>{busy=false;saveTick++;ok(res||{})})
+    .withFailureHandler(e=>{busy=false;const m=String((e&&e.message)||e||"");if(/PIN/.test(m)){adminPin="";adminAt=0;if(isAdmin)adminLock("PIN tidak benar / sesi berakhir.",1)}msg("Gagal: "+errMsg(m),1)});
+  r[fn](...args);
+}
+
+const RF={from:localISO(new Date(Date.now()-6*864e5)),to:today(),dept:"Semua",jenis:"Semua",pic:"",q:""};
+
+// ---- Grid multi-baris (Barang Masuk & Transfer) ----
+function gRow(){
+  const i=GN++;
+  return `<tr data-i="${i}"><td><input id="gk-${i}" list="dl" placeholder="Nama barang (boleh kode)" oninput="gPreview(${i})" onchange="gUnit(${i})" style="min-width:200px"><td class="r"><input id="gq-${i}" class="n" type="number" min="0" step="any" oninput="tp()"><td id="gs-${i}" class="mu">–${GP?`<td class="r"><input id="gp-${i}" class="n" type="number" min="0" step="any" placeholder="Master" style="width:130px" oninput="gHs(${i})"><td id="gh-${i}" class="r mu">–`:""}<td><button onclick="gDel(this)">&times;</button></tr>`;
+}
+const gridHtml=()=>`<div class="sc"><table><tr><th>Barang<th class="r">Jumlah<th>Satuan${GP?'<th class="r">Harga per pcs / satuan (opsional)<th class="r">Harga per satuan dasar':""}<th></tr><tbody id="gb">${gRow()+gRow()+gRow()}</tbody></table></div>
+<button onclick="gAdd()">+ Baris</button> <button onclick="gPaste()">Tempel dari spreadsheet</button>`;
+function gAdd(){$("#gb").insertAdjacentHTML("beforeend",gRow())}
+function gDel(b){b.closest("tr").remove();if(!document.querySelector("#gb tr"))gAdd();tp()}
+function gPreview(i){
+  const inp=$("#gk-"+i),it=pick(inp.value),c=$("#gs-"+i);
+  c.innerHTML=it?renderUnitSelect(it.k,GP?defUnit(it.k):it.u,i):"–";
+  if(GP){gPh(i);gHs(i)}
+  tp();
+}
+function gUnit(i,noAdd){
+  const inp=$("#gk-"+i),it=pick(inp.value);
+  // Normalisasi hanya saat input selesai (change/blur), bukan saat mengetik, agar kode tetap bisa diketik
+  if(it&&it.n&&inp.value.trim()!==it.n)inp.value=it.n;
+  gPreview(i);
+  // baris terakhir terisi barang valid -> otomatis tambah baris kosong baru
+  const rows=document.querySelectorAll("#gb tr");
+  if(it&&!noAdd&&rows.length&&rows[rows.length-1].dataset.i==i)gAdd();
+}
+function gUch(i){if(GP){gPh(i);gHs(i)}tp()}
+// Placeholder harga = harga master per satuan yang dipilih (dipakai bila kolom dikosongkan)
+function gPh(i){
+  const e=$("#gp-"+i);if(!e)return;
+  const it=pick($("#gk-"+i).value);
+  if(!it){e.placeholder="Master";return}
+  const su=$("#gu-"+i),mult=getMultiplier(it.k,su?su.value:it.u);
+  e.placeholder=it.p>0?"Master: "+fmt(it.p*mult):"Isi harga";
+}
+// Harga per satuan dasar (otomatis dari harga yang diisi / dari Master Item)
+function gHs(i){
+  const c=$("#gh-"+i);if(!c)return;
+  const it=pick($("#gk-"+i).value);
+  if(!it){c.textContent="–";return}
+  const su=$("#gu-"+i),mult=getMultiplier(it.k,su?su.value:it.u),pv=+$("#gp-"+i).value;
+  const base=pv>0?pv/mult:it.p,ch=pv>0&&Math.abs(base-it.p)>1e-6*Math.max(1,it.p);
+  c.innerHTML=(base>0?"Rp "+fmt4(base)+" / "+esc(it.u):"harga belum ada")+(ch?'<span class="bdg">harga master diperbarui</span>':"");
+}
+function gRead(strict){
+  const out=[];
+  for(const tr of document.querySelectorAll("#gb tr")){
+    const i=tr.dataset.i,kv=$("#gk-"+i).value.trim(),qv=$("#gq-"+i).value;
+    if(!kv&&!qv)continue;
+    const it=pick(kv),raw=+qv;
+    if(!it||!(raw>0)){if(strict){msg(!it?"Barang tidak ditemukan: "+kv:"Jumlah harus > 0 untuk "+kv,1);return null}continue}
+    const su=$("#gu-"+i),mult=getMultiplier(it.k,su?su.value:it.u);
+    const pe=$("#gp-"+i),pv=pe?+pe.value:0;
+    out.push({it,q:raw*mult,p:pv>0?pv/mult:0});
+  }
+  if(strict&&!out.length){msg("Isi minimal satu baris barang.",1);return null}
+  return out;
+}
+function gPaste(){
+  openMdl("Tempel dari spreadsheet",`<p class="mu">Satu baris per barang: nama/kode [tab] jumlah. Nama akan ditampilkan di kolom Barang. Jumlah dibaca dalam satuan dasar (Gram / ML / Pcs, dst.). Harga tidak ikut ditempel, otomatis memakai harga Master Item.</p><textarea id="gpt" rows="8"></textarea><button class="p" onclick="gFill()">Isi baris</button>`);
+}
+function gFill(){
+  const lines=$("#gpt").value.split("\n").map(s=>s.trim()).filter(Boolean);let bad=0;
+  document.querySelectorAll("#gb tr").forEach(tr=>{const i=tr.dataset.i;if(!$("#gk-"+i).value&&!$("#gq-"+i).value)tr.remove()});
+  lines.forEach(l=>{
+    const p=l.split(/\t|;/).map(s=>s.trim()),it=pick(p[0]),q=parseFloat((p[1]||"").replace(",","."));
+    if(!it||!(q>0)){bad++;return}
+    const i=GN;gAdd();$("#gk-"+i).value=it.n||it.k;$("#gq-"+i).value=q;
+    gUnit(i,1);
+    const su=$("#gu-"+i);if(su){su.value=it.u;gUch(i)}   // tempelan selalu dalam satuan dasar
+  });
+  gAdd();closeMdl();tp();
+  if(bad)msg(bad+" baris dilewati (barang tidak ditemukan / jumlah salah).",1);
+}
+function filt(v){
+  v=(v||"").toLowerCase();let n=0,t=0;
+  document.querySelectorAll("tr[data-q]").forEach(tr=>{const ok=tr.dataset.q.includes(v);tr.style.display=ok?"":"none";t++;if(ok)n++});
+  const c=$("#fc");if(c)c.textContent=t?(v?n+" dari "+t+" item":t+" item"):"";
+}
+// Pilihan lokasi di setiap form (tanpa nilai awal, harus dipilih sadar agar tidak salah lokasi)
+const locSel=(id,label,attr="",sel="")=>`<label>${label}<select id="${id}" ${attr}><option value="" disabled ${sel?"":"selected"}-- Pilih --</option>${LOCS.map(l=>`<option ${l===sel?"selected":""}>${l}</option>`).join("")}</select></label>`;
+const getLoc=id=>{const e=$("#"+id);return e&&e.value?e.value:""};
+const findRec=v=>{v=(v||"").trim().toLowerCase();return v?S.rec.find(r=>r.n.toLowerCase()==v||r.k.toLowerCase()==v):null};
+// ---- Pengelolaan Sesi Admin ----
+function adminToggle(){
+  if(isAdmin){adminLock("Mode admin dikunci.");return}
+  adminLogin();
+}
+function adminLogin(){
+  const p=prompt("Masukkan PIN admin:");
+  if(!p)return;
+  run("verifyAdmin",[p],res=>{
+    if(res&&res.ok){
+      isAdmin=true;adminPin=p;adminAt=Date.now();
+      const admBtn=$("#admin");if(admBtn)admBtn.classList.add("on");
+      msg("Mode admin aktif.");R();
+    }
+  });
+}
+function adminLock(reason,bad){
+  isAdmin=false;adminPin="";adminAt=0;
+  const admBtn=$("#admin");if(admBtn)admBtn.classList.remove("on");
+  if(reason)msg(reason,bad?1:0);
+  R();
+}
+/* akhir JS1 */
+</script>

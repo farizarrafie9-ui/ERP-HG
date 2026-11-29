@@ -1,0 +1,367 @@
+<script>
+/* ---- Penjualan POS, pemetaan menu, Laporan HPP ---- */
+let posLoading=false, MU=null;
+function clearPos(){S.posLog=[];S.pos=null;S.posAt=0;SC.n=-1;SA.sig=""}
+function loadPos(){
+  if(posLoading)return;posLoading=true;
+  google.script.run
+    .withSuccessHandler(r=>{
+      posLoading=false;
+      if(!r||r.error){S.posErr=r&&r.error?errMsg(r.error):"Gagal memuat data penjualan POS.";clearPos()}
+      else{S.posLog=r.logs||[];S.pos=r;S.posErr="";S.posAt=Date.now();SC.n=-1;SA.sig=""}
+      posAfter();
+    })
+    .withFailureHandler(e=>{posLoading=false;S.posErr="Gagal memuat data POS: "+errMsg(e);clearPos();posAfter()})
+    .getPosData();
+}
+function posAfter(){
+  if(["stok","pos","hpp","dash"].includes(tab))R();
+  else if(["tf","mf"].includes(tab)&&AF[tab])AF[tab]();
+}
+
+V.pos=function(){
+  const p=S.pos,i=(p&&p.info)||{};
+  let h=`<h2>Penjualan POS</h2><div class="info"><b>Cara pakai:</b> tempel (paste) seluruh data export POS beserta baris judulnya ke sheet <b>ITEM SALES</b>. Bahan baku berkurang otomatis dari resep, tanpa input apa pun di aplikasi. Nama item yang berbeda-beda cukup dipetakan sekali di bawah ini.</div>`;
+  if(!p)return h+(S.posErr?`<div class="warn">${esc(S.posErr)}</div>`:`<p class="mu">Memuat data penjualan...</p>`)+`<button onclick="loadPos()">Muat ulang data POS</button>`;
+  if(!i.exists)return h+`<div class="warn">Sheet <b>ITEM SALES</b> belum ada. Buat sheet dengan nama tersebut lalu tempel data export POS.</div>`;
+  if(i.error)return h+`<div class="warn">${esc(i.error)}</div>`;
+  h+=`<div class="f">${picHtml()}<button onclick="loadPos()">Muat ulang data POS</button></div>
+  <p class="mu">Baris dipakai: <b>${fmt(i.used)}</b> · Tanggal: ${esc(i.from||"-")} s/d ${esc(i.to||"-")} · Kolom nilai: <b>${esc(i.amtCol||"tidak ditemukan")}</b>${S.posAt?" · Diperbarui "+new Date(S.posAt).toLocaleTimeString("id-ID"):""}</p>`;
+  if(!i.amtCol)h+=`<div class="warn">Kolom nilai penjualan tidak ditemukan, jadi pendapatan terbaca 0. Buat sheet <b>PENGATURAN</b> dengan baris: <b>kolom_nilai</b> di kolom A dan nama judul kolom nilai di kolom B.</div>`;
+  if(i.skipped)h+=`<p class="mu">${i.skipped} baris dilewati (tanggal / qty tidak terbaca).</p>`;
+  const u=p.unm||[];
+  h+=`<h3>Item belum dipetakan (${u.length})</h3>`;
+  h+=u.length?`<div class="warn">Penjualan item ini belum mengurangi bahan baku, sehingga HPP bisa terlihat terlalu kecil.</div>
+  <div class="sc"><table><tr><th>Item POS<th>Variant<th>Kategori<th class="r">Qty<th class="r">Nilai<th></tr>${u.map((x,j)=>`<tr><td>${esc(x.name)}<td>${esc(x.variant)}<td>${esc(x.cat)}<td class="r">${fmt(x.qty)}<td class="r">${fmt(x.amt)}<td><button onclick="mapMenu(${j})">Petakan</button></tr>`).join("")}</table></div>
+  <button onclick="fillMap('menu')">Tambahkan semua ke sheet MAP MENU</button> <span class="mu">(lalu isi kolom Kode Resep di sheet)</span>`
+  :`<div class="info">Semua item sudah terhubung ke resep.</div>`;
+  const cs=p.cats||[];
+  h+=`<h3>Kategori POS &rarr; kelompok pendapatan</h3><div class="sc"><table><tr><th>Kategori<th>Kelompok<th>Departemen bahan<th>Sumber<th class="r">Qty<th class="r">Nilai</tr>${cs.map(x=>`<tr><td>${esc(x.cat)}<td>${esc(x.g)}<td>${esc(x.d)}<td>${x.mapped?"MAP KATEGORI":"otomatis"}<td class="r">${fmt(x.qty)}<td class="r">${fmt(x.amt)}</tr>`).join("")}</table></div>
+  <p class="mu">Untuk mengubah, isi sheet MAP KATEGORI (kolom: Category, Kelompok, Dept). Kelompok: Makanan, Minuman, Bakery, Promotions, Event.</p><button onclick="fillMap('cat')">Isi sheet MAP KATEGORI otomatis</button>`;
+  return h;
+};
+
+function mapMenu(j){
+  const x=(S.pos&&S.pos.unm||[])[j];if(!x)return;
+  if(!sessionPIC.trim()){msg("Isi nama PIC dulu.",1);return}
+  MU=x;
+  openMdl("Petakan item POS",`<p><b>${esc(x.name)}</b>${x.variant?" — "+esc(x.variant):""}<br><span class="mu">${esc(x.cat)}</span></p>
+  <div class="f"><label>Resep / menu<input id="mm_r" list="dlm" placeholder="Cari kode / nama resep"></label>
+  <label>Faktor (porsi per 1 terjual)<input id="mm_f" class="n" type="number" min="0" step="any" value="1"></label>
+  <label>Departemen bahan<select id="mm_d"><option value="">Otomatis</option>${LOCS.map(l=>`<option>${l}</option>`).join("")}</select></label></div>
+  ${x.variant?`<label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="mm_a" style="min-width:0" checked> Berlaku untuk semua variant</label>`:""}
+  <datalist id="dlm">${S.rec.map(r=>`<option value="${esc(r.n)}">${esc(r.k)}</option>`).join("")}</datalist>
+  <p class="mu">Item bundling: petakan item yang sama berkali-kali ke beberapa resep.</p>
+  <button class="p" onclick="mapSave()">Simpan</button>`);
+}
+function mapSave(){
+  const r=findRec($("#mm_r").value),f=+$("#mm_f").value,all=$("#mm_a")?$("#mm_a").checked:true;
+  if(!r){msg("Resep tidak ditemukan.",1);return}
+  if(!(f>0)){msg("Faktor harus > 0.",1);return}
+  const pin=mAdmin();if(!pin)return;
+  run("saveMenuMap",[{name:MU.name,variant:all?"":MU.variant,k:r.k,f,dept:$("#mm_d").value},sessionPIC,pin],()=>{closeMdl();msg("Pemetaan tersimpan");loadPos()});
+}
+function fillMap(kind){
+  if(!sessionPIC.trim()){msg("Isi nama PIC dulu.",1);return}
+  if(!confirm(kind=="menu"?"Tambahkan semua item yang belum dipetakan ke sheet MAP MENU?":"Isi sheet MAP KATEGORI dengan kategori yang terdeteksi?"))return;
+  const pin=mAdmin();if(!pin)return;
+  run(kind=="menu"?"fillMenuMap":"fillCategoryMap",[sessionPIC,pin],r=>{msg((r.n||0)+" baris ditambahkan ke sheet. Periksa lalu isi kolom yang kosong.");loadPos()});
+}
+
+// ---- Laporan HPP (periodik: Persediaan Awal + Pembelian - Persediaan Akhir - Waste) ----
+// Persediaan Awal/Akhir = stok SISTEM pada awal/akhir periode (sudah dikoreksi hitungan fisik lewat Stock Opname), dinilai dengan harga Master Item.
+// Pembelian dinilai dengan harga aktual saat barang datang (kolom Harga/Sat di MUTASI BARANG).
+let HP={from:(()=>{const d=new Date();d.setDate(1);return localISO(d)})(),to:today()};
+const GRPS=[["Makanan","Kitchen"],["Minuman","Bar"],["Bakery","Bakery"]];
+const KEL=["Makanan","Minuman","Bakery","Promotions","Event"];
+const isSupply=x=>x.t=="Barang Masuk"||x.t=="Transfer In"||x.t=="Transfer Out"||/^VOID-(IN|TRF)-/.test(x.doc||"");
+const isWaste=x=>/^Keluar - (Waste \/ Spoil|Expired)/.test(x.t||"");
+function hppData(from,to){
+  const all=S.log.concat(S.posLog),pr=k=>(It(k)||{}).p||0,rev={};
+  KEL.forEach(k=>rev[k]=0);
+  ((S.pos&&S.pos.rev)||[]).forEach(r=>{if(r.d>=from&&r.d<=to)rev[r.g]=(rev[r.g]||0)+r.a});
+  // HPP per lokasi. Waste TIDAK dikurangkan: waste, kalibrasi, dan pemakaian lain sudah termasuk di HPP.
+  const calc=(name,loc)=>{
+    const b0=new Map(),b1=new Map();let beli=0,waste=0,sel=0,nOp=0,lastOp="",outv={};
+    S.open.forEach(o=>{if(o.l==loc){b0.set(o.k,o.q);b1.set(o.k,o.q)}});
+    all.forEach(x=>{
+      if(x.l!=loc)return;
+      // "Stok awal" (saldo pembuka dari opname) dihitung sebagai persediaan awal walau tanggalnya di dalam periode
+      if(x.d<from||(x.t=="Stok Awal"&&x.d<=to))b0.set(x.k,(b0.get(x.k)||0)+x.q);
+      if(x.d<=to)b1.set(x.k,(b1.get(x.k)||0)+x.q);
+      if(x.d>=from&&x.d<=to){
+        if(isSupply(x))beli+=x.q*(x.p>0?x.p:pr(x.k));
+        if(isWaste(x))waste-=x.q*pr(x.k);
+        if(x.t=="Opname"){sel+=x.q*pr(x.k);nOp++;if(x.d>lastOp)lastOp=x.d}
+        const m=/^Keluar - (.+)$/.exec(x.t||"");
+        if(m&&x.q<0){const c=m[1].replace(/ \(.*\)$/,"");outv[c]=(outv[c]||0)-x.q*pr(x.k)}
+      }
+    });
+    const val=m=>{let s=0;m.forEach((q,k)=>{s+=q*pr(k)});return s};
+    const awal=val(b0),akhir=val(b1);
+    return {name,dept:loc,awal,beli,akhir,waste,sel,nOp,lastOp,outv,hpp:awal+beli-akhir};
+  };
+  const g=GRPS.map(([name,dept])=>calc(name,dept));
+  return {rev,g,gudang:calc("Gudang","Gudang")};
+}
+function hpM(o){
+  const n=new Date(),a=new Date(n.getFullYear(),n.getMonth()+o,1),b=new Date(n.getFullYear(),n.getMonth()+o+1,0);
+  HP.from=localISO(a);HP.to=o==0?today():localISO(b);R();
+}
+V.hpp=function(){
+  const d=hppData(HP.from,HP.to),tot=KEL.reduce((a,k)=>a+d.rev[k],0);
+  const tBeli=d.g.reduce((a,x)=>a+x.beli,0),tHpp=d.g.reduce((a,x)=>a+x.hpp,0),tW=d.g.reduce((a,x)=>a+x.waste,0),tSel=d.g.reduce((a,x)=>a+x.sel,0),margin=tot-tHpp;
+  const pct=(a,b)=>b?(a/b*100).toLocaleString("id-ID",{maximumFractionDigits:2})+"%":"–";
+  const rp=n=>"Rp "+fmt(Math.round(n));
+  const row=(l,s,j,p,st="")=>`<tr style="${st}"><td>${l}<td class="r">${s===""?"":rp(s)}<td class="r">${j===""?"":rp(j)}<td class="r">${p||""}</tr>`;
+  const band=l=>`<tr style="background:var(--ac2);font-weight:600"><td colspan="4">${l}</tr>`;
+  const w=[];
+  if(!S.pos)w.push(S.posErr?esc(S.posErr):"Data penjualan POS masih dimuat...");
+  else{
+    const i=S.pos.info||{};
+    if(!i.exists)w.push("Sheet ITEM SALES belum ada, pendapatan terbaca 0.");
+    if(i.exists&&!i.error&&!i.amtCol)w.push("Kolom nilai penjualan tidak ditemukan, pendapatan terbaca 0 (lihat halaman Penjualan POS).");
+    if((S.pos.unm||[]).length)w.push(`${S.pos.unm.length} item POS belum dipetakan ke resep, bahan bakunya belum berkurang sehingga HPP bisa terlalu kecil (Production &rarr; Penjualan POS).`);
+  }
+  if(S.closeDate&&HP.from<=S.closeDate)w.push(`Periode dimulai sebelum atau sama dengan closing (${esc(S.closeDate)}), data sebelum closing tidak dimuat sehingga Persediaan Awal tidak akurat. Mulai dari ${nextDay(S.closeDate)}.`);
+  const noOp=d.g.filter(x=>!x.nOp).map(x=>x.dept);
+  if(noOp.length)w.push(`Belum ada Stock Opname pada periode ini untuk: <b>${noOp.join(", ")}</b>. Persediaan Akhir di sana masih stok sistem dan belum dicocokkan dengan hitungan fisik (menu Inventory &rarr; Stock Opname, admin).`);
+  let rows=band("PENDAPATAN")+KEL.map(k=>row("Pendapatan Penjualan FnB - "+k,d.rev[k],"","")).join("")+row("<b>Total Pendapatan</b>","",tot,"100%","font-weight:600;background:var(--ac2)")+band("HARGA POKOK PENJUALAN (HPP)");
+  d.g.forEach(x=>{
+    rows+=`<tr><td colspan="4"><b>${x.name}</b> <span class="mu">(stok ${x.dept}${x.lastOp?" · opname terakhir "+esc(x.lastOp):""})</span></tr>`+
+      row("&nbsp;&nbsp;Persediaan Awal - "+x.name,x.awal,"","")+row("&nbsp;&nbsp;Pembelian Persediaan - "+x.name,x.beli,"",pct(x.beli,d.rev[x.name]))+
+      row("&nbsp;&nbsp;Persediaan Akhir - "+x.name,x.akhir,"","")+
+      row("<b>HPP - "+x.name+"</b>","",x.hpp,pct(x.hpp,d.rev[x.name]),"font-weight:600")+
+      row("&nbsp;&nbsp;<i>Termasuk waste</i>",x.waste,"","","color:var(--mu)")+
+      row("&nbsp;&nbsp;<i>Memo: selisih opname (sudah termasuk di Persediaan Akhir)</i>",x.sel,"","","color:var(--mu)");
+  });
+  rows+=row("<b>Total Pembelian FnB</b>","",tBeli,pct(tBeli,tot),"font-weight:600")+row("<b>Total Harga Pokok Penjualan FnB</b>","",tHpp,pct(tHpp,tot),"font-weight:600")+
+    row("<b>Total Waste (memo)</b>","",tW,pct(tW,tot),"color:var(--mu)")+row("<b>Total Selisih Opname (memo)</b>","",tSel,pct(tSel,tot),"color:var(--mu)")+row("<b><i>Margin Kotor</i></b>","",margin,pct(margin,tot),"font-weight:600;background:var(--ac2)");
+  return `<h2>Laporan HPP &amp; Margin Kotor</h2>
+  <div class="f"><label>Dari<input type="date" value="${HP.from}" onchange="HP.from=this.value;R()"></label><label>Sampai<input type="date" value="${HP.to}" onchange="HP.to=this.value;R()"></label><button onclick="hpM(0)">Bulan ini</button><button onclick="hpM(-1)">Bulan lalu</button><button onclick="refresh(true);loadPos()">&#x21bb; Muat ulang</button></div>
+  ${w.map(t=>`<div class="warn">${t}</div>`).join("")}
+  <div class="sc"><table><tr><th>Keterangan<th class="r">Saldo<th class="r">Jumlah<th class="r">%</tr>${rows}</table></div>
+  <p class="mu"><b>Cara membaca Persediaan Akhir:</b> stok sistem pada tanggal akhir periode. Stok sistem sudah dikoreksi hitungan fisik setiap kali admin menyimpan Stock Opname, jadi selisih (susut / lebih) otomatis masuk ke HPP. Agar akurat, proses Stock Opname bulanan dengan tanggal = hari terakhir periode, sebelum membuka laporan ini.</p>
+  <p class="mu">HPP = Persediaan Awal + Pembelian &minus; Persediaan Akhir. HPP <b>sudah termasuk</b> waste, kalibrasi, staff meal, test food, dan pemakaian lain. Margin Kotor = Total Pendapatan &minus; HPP. Pembelian = barang masuk (harga aktual saat datang) + transfer masuk (bersih dari transfer keluar). Persediaan dinilai memakai harga Master Item saat ini. Beban usaha tidak termasuk. Laporan ikut berubah begitu data di sheet atau transaksi berubah (muat ulang otomatis tiap 3 menit).</p>`;
+};
+
+// ---- Dashboard: HPP outlet (harian) + HPP per departemen (setelah recap) ----
+function dashData(from,to){
+  const d=hppData(from,to);
+  const harian=((S.salesH&&S.salesH.rows)||[]).filter(r=>r.d>=from&&r.d<=to);
+  const deptRows=((S.salesD&&S.salesD.rows)||[]).filter(r=>r.d>=from&&r.d<=to);
+  const salesOut=harian.reduce((a,r)=>a+r.a,0);
+  const expOut=harian.reduce((a,r)=>a+(r.t||r.e||0),0);
+  const sum=f=>d.g.reduce((a,x)=>a+f(x),0);
+  const hppOut=sum(x=>x.hpp),awalOut=sum(x=>x.awal),beliOut=sum(x=>x.beli),akhirOut=sum(x=>x.akhir),wasteOut=sum(x=>x.waste),selOut=sum(x=>x.sel);
+  const gd=d.gudang;
+  const hppAll=hppOut+gd.hpp,awalAll=awalOut+gd.awal,beliAll=beliOut+gd.beli,akhirAll=akhirOut+gd.akhir,wasteAll=wasteOut+gd.waste,selAll=selOut+gd.sel;
+  const byD={};
+  deptRows.forEach(r=>{byD[r.dept]=(byD[r.dept]||0)+r.a});
+  const rows=d.g.map(x=>{
+    const s=byD[x.dept]||0;
+    return {name:x.name,dept:x.dept,hpp:x.hpp,sales:s,pct:s?x.hpp/s*100:null};
+  });
+  const CATS=["Waste / Spoil","Expired","Kalibrasi","Staff Meal","Test Food","Guest Compliment","Lainnya"];
+  const cats=CATS.map(c=>{
+    const by={};let total=0;
+    d.g.concat([gd]).forEach(x=>{const v=(x.outv||{})[c]||0;by[x.dept]=v;total+=v});
+    return {cat:c,by:by,total:total};
+  });
+  return {d:d,harian:harian,deptRows:deptRows,salesOut:salesOut,expOut:expOut,hppOut:hppOut,awalOut:awalOut,beliOut:beliOut,akhirOut:akhirOut,wasteOut:wasteOut,selOut:selOut,gudang:gd,hppAll:hppAll,awalAll:awalAll,beliAll:beliAll,akhirAll:akhirAll,wasteAll:wasteAll,selAll:selAll,rows:rows,cats:cats};
+}
+V.dash=function(){
+  const z=dashData(HP.from,HP.to);
+  const rp=n=>"Rp "+fmt(Math.round(n));
+  const rp0=n=>Math.round(n)?rp(n):'<span class="mu">–</span>';
+  const pct=(a,b)=>b?(a/b*100).toLocaleString("id-ID",{maximumFractionDigits:2})+"%":"–";
+  const harianReady=z.harian.length>0, deptReady=z.deptRows.length>0;
+  const warn=[];
+  if(!harianReady)warn.push('Sheet <b>SALES HARIAN</b> belum berisi penjualan pada periode ini. Tempel laporan malam lengkap dengan baris judulnya.');
+  if(!deptReady)warn.push('Sheet <b>SALES DEPT</b> belum berisi recap per departemen. HPP % departemen sengaja dikosongkan, bukan diisi 0%.');
+  if(S.salesH&&S.salesH.error)warn.push(esc(S.salesH.error));
+  if(S.salesD&&S.salesD.error)warn.push(esc(S.salesD.error));
+  const sh=S.salesH||{}, sd=S.salesD||{};
+  const card=(l,v,s)=>`<div style="flex:1;min-width:180px;padding:12px;border:1px solid var(--ln);border-radius:8px;background:var(--sf)"><div class="mu">${l}</div><div style="font-size:20px;font-weight:600">${v}</div><div class="mu">${s||""}</div></div>`;
+  const rows=z.rows.map(x=>`<tr><td><b>${x.name}</b> <span class="mu">(${esc(x.dept)})</span></td><td class="r">${rp(x.hpp)}</td><td class="r">${x.sales?rp(x.sales):'<span class="mu">belum tersedia</span>'}</td><td class="r">${x.pct===null?'<span class="mu">–</span>':pct(x.hpp,x.sales)}</td><td>${x.sales?'Rekapan departemen':'<span class="mu">Menunggu recap</span>'}</td></tr>`).join("");
+  const catRows=z.cats.map(c=>`<tr><td>${esc(c.cat)}</td><td class="r">${rp0(c.by.Kitchen)}</td><td class="r">${rp0(c.by.Bar)}</td><td class="r">${rp0(c.by.Bakery)}</td><td class="r">${rp0(c.by.Gudang)}</td><td class="r">${rp0(c.total)}</td></tr>`).join("");
+  const selBy={};z.d.g.concat([z.gudang]).forEach(x=>{selBy[x.dept]=x.sel||0});
+  const selRow=`<tr><td>Selisih Opname</td><td class="r">${rp0(selBy.Kitchen)}</td><td class="r">${rp0(selBy.Bar)}</td><td class="r">${rp0(selBy.Bakery)}</td><td class="r">${rp0(selBy.Gudang)}</td><td class="r">${rp0(z.selAll)}</td></tr>`;
+  return `<h2>Dashboard HPP</h2>
+  <div class="info"><b>Cara membaca:</b> HPP dihitung dari stok awal, barang datang, transfer, waste, kalibrasi, dan opname. <b>HPP Outlet Menyeluruh</b> menjumlahkan Kitchen + Bar + Bakery + Gudang; transfer antar lokasi otomatis saling menghapus sehingga tidak dihitung dua kali. Penjualan <b>outlet</b> memakai <b>SALES HARIAN</b>. Penjualan <b>per departemen</b> hanya dipakai setelah recap tersedia di <b>SALES DEPT</b>.</div>
+  <div class="f"><label>Dari<input type="date" value="${HP.from}" onchange="HP.from=this.value;R()"></label><label>Sampai<input type="date" value="${HP.to}" onchange="HP.to=this.value;R()"></label><button onclick="hpM(0)">Bulan ini</button><button onclick="hpM(-1)">Bulan lalu</button><button onclick="refresh(true)">&#x21bb; Muat ulang</button></div>
+  ${warn.map(t=>`<div class="warn">${t}</div>`).join("")}
+  <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px">
+    ${card("Penjualan Outlet",rp(z.salesOut),harianReady?(sh.amtCol?"Kolom: "+esc(sh.amtCol)+" · ":"")+z.harian.length+" baris · "+esc(sh.from||"-")+" s/d "+esc(sh.to||"-"):"Menunggu SALES HARIAN")}
+    ${card("HPP Outlet (3 dept)",rp(z.hppOut),"Kitchen + Bar + Bakery")}
+    ${card("HPP Outlet Menyeluruh",rp(z.hppAll),"Termasuk Gudang + waste")}
+    ${card("HPP Outlet %",pct(z.hppAll,z.salesOut),z.salesOut?"Dibagi Jumlah Payment":"Belum ada pembagi")}
+    ${card("Kas Keluar (Expense)",rp(z.expOut),"Iuran / es batu · tidak mengurangi sales")}
+    ${card("Sales per Dept",deptReady?"Tersedia":"Belum tersedia",deptReady?z.deptRows.length+" baris · "+esc(sd.from||"-")+" s/d "+esc(sd.to||"-"):"Recap bulanan")}
+  </div>
+  <h3>HPP per Departemen</h3>
+  <div class="sc"><table><tr><th>Departemen<th class="r">HPP<th class="r">Penjualan Dept<th class="r">HPP %<th>Sumber</tr>${rows}</table></div>
+  <h3>Rincian HPP Outlet</h3>
+  <div class="sc"><table>
+    <tr><th>Komponen<th class="r">Kitchen + Bar + Bakery<th class="r">Gudang<th class="r">Total</tr>
+    <tr><td>Persediaan Awal<td class="r">${rp(z.awalOut)}<td class="r">${rp(z.gudang.awal)}<td class="r">${rp(z.awalAll)}</tr>
+    <tr><td>Pembelian (Barang Masuk + Transfer In &minus; Transfer Out) <a href="javascript:void(0)" onclick="PB=null;go('beli')" style="font-size:11px;font-weight:600">rincian &rarr;</a><td class="r">${rp(z.beliOut)}<td class="r">${rp(z.gudang.beli)}<td class="r">${rp(z.beliAll)}</tr>
+    <tr><td>Persediaan Akhir <span class="mu">(dikurangkan)</span><td class="r">${rp(z.akhirOut)}<td class="r">${rp(z.gudang.akhir)}<td class="r">${rp(z.akhirAll)}</tr>
+    <tr style="font-weight:600;background:var(--ac2)"><td>HPP<td class="r">${rp(z.hppOut)}<td class="r">${rp(z.gudang.hpp)}<td class="r">${rp(z.hppAll)}</tr>
+  </table></div>
+  <h3>Rincian Pemakaian (sudah termasuk di HPP)</h3>
+  <div class="sc"><table>
+    <tr><th>Kategori<th class="r">Kitchen<th class="r">Bar<th class="r">Bakery<th class="r">Gudang<th class="r">Total</tr>
+    ${catRows}${selRow}
+  </table></div>
+  <p class="mu"><b>HPP bukan nilai stok akhir.</b> HPP adalah nilai barang yang terpakai/terjual selama periode. <b>HPP Outlet (3 dept)</b> hanya Kitchen + Bar + Bakery. <b>HPP Outlet Menyeluruh</b> menambahkan Gudang, sehingga susut atau pemakaian yang terjadi di Gudang ikut terlihat. Transfer antar lokasi tidak dihitung dua kali karena barang yang sama keluar dari satu lokasi dan masuk ke lokasi lain dalam outlet yang sama. <b>Semua nilai di tabel ditampilkan positif</b>; kata &ldquo;dikurangkan&rdquo; hanya penanda operasi hitung.</p>
+  <p class="mu"><b>Waste &amp; kalibrasi:</b> keduanya sudah masuk ke HPP (tidak dikurangkan lagi). Nilai negatif pada <b>Selisih Opname</b> berarti stok fisik lebih kecil dari stok sistem.</p>
+  <p class="mu"><b>Catatan sumber data:</b> penjualan outlet mengambil kolom <b>Pendapatan</b> (kalau kosong, otomatis memakai <b>Total Payment</b> atau <b>Cashier Report Sales</b>). Kolom <b>Expense</b>, <b>Expense 1..4</b>, dan <b>Total Expense</b> adalah kas keluar kasir (iuran, pembelian es batu, dll.), jadi <b>tidak mengurangi penjualan</b> dan tidak masuk pembagi HPP %. Catatan tambahan: jika es batu dibeli untuk kebutuhan produksi/minuman, tetap catat juga di <b>Barang Datang</b> agar ikut masuk komponen Pembelian pada HPP.</p>
+  <p class="mu">Untuk mengisi: spreadsheet → sheet <b>SALES HARIAN</b> (Tanggal, Shift, PIC, Payment Method, Jumlah Payment, Expense, Total Expense, Keterangan) dan sheet <b>SALES DEPT</b> (Tanggal, Departemen, Penjualan). Jalankan <code>setupSheets()</code> sekali jika sheet belum ada.</p>`;
+};
+// ---- Rincian Pembelian (komponen HPP) ----
+let PB=null;
+function beliKind(x){
+  if(x.t==="Barang Masuk")return "Barang Masuk";
+  if(x.t==="Transfer In")return "Transfer In";
+  if(x.t==="Transfer Out")return "Transfer Out";
+  return "Koreksi";
+}
+function beliData(from,to,loc,jenis){
+  const pr=k=>(It(k)||{}).p||0,allRows=[];
+  (S.log||[]).forEach(x=>{
+    if(!isSupply(x))return;
+    if(x.d<from||x.d>to)return;
+    const t=beliKind(x);
+    if(jenis!=="Semua"&&t!==jenis)return;
+    const p=x.p>0?x.p:pr(x.k);
+    allRows.push({d:x.d,doc:String(x.doc||""),t:t,loc:x.l,k:x.k,n:(It(x.k)||{}).n||x.k,q:x.q,p:p,v:x.q*p});
+  });
+  const rows=loc==="Semua"?allRows:allRows.filter(r=>r.loc===loc);
+  // Ringkasan per lokasi (selalu semua lokasi, tidak ikut filter Lokasi)
+  const lm=new Map();
+  LOCS.forEach(l=>lm.set(l,{loc:l,bm:0,ti:0,tout:0,ko:0,n:0}));
+  allRows.forEach(r=>{
+    const o=lm.get(r.loc)||{loc:r.loc,bm:0,ti:0,tout:0,ko:0,n:0};
+    o.n++;
+    if(r.t==="Barang Masuk")o.bm+=r.v;
+    else if(r.t==="Transfer In")o.ti+=r.v;
+    else if(r.t==="Transfer Out")o.tout+=r.v;
+    else o.ko+=r.v;
+    lm.set(r.loc,o);
+  });
+  const locs=[...lm.values()].filter(o=>o.n>0).map(o=>({loc:o.loc,bm:o.bm,ti:o.ti,tout:o.tout,ko:o.ko,n:o.n,net:o.bm+o.ti+o.tout+o.ko}));
+  const dm=new Map();
+  rows.forEach(r=>{
+    const key=[r.doc||"-",r.loc,r.t].join("|");
+    const o=dm.get(key)||{doc:r.doc||"-",d:r.d,t:r.t,loc:r.loc,n:0,v:0};
+    o.n++;o.v+=r.v;dm.set(key,o);
+  });
+  const im=new Map();
+  rows.forEach(r=>{
+    const o=im.get(r.k)||{k:r.k,n:r.n,q:0,v:0};
+    o.q+=r.q;o.v+=r.v;im.set(r.k,o);
+  });
+  const sum=t=>rows.filter(r=>r.t===t).reduce((a,r)=>a+r.v,0);
+  const bm=sum("Barang Masuk"),ti=sum("Transfer In"),tout=sum("Transfer Out"),ko=sum("Koreksi");
+  return {rows:rows,docs:[...dm.values()].sort((a,b)=>b.v-a.v),items:[...im.values()].sort((a,b)=>b.v-a.v),locs:locs,bm:bm,ti:ti,tout:tout,ko:ko,net:bm+ti+tout+ko};
+}
+V.beli=function(){
+  if(!PB)PB={from:HP.from,to:HP.to,loc:"Semua",jenis:"Semua"};
+  const z=beliData(PB.from,PB.to,PB.loc,PB.jenis);
+  const rp=n=>"Rp "+fmt(Math.round(n));
+  const card=(l,v,s)=>`<div style="flex:1;min-width:170px;padding:12px;border:1px solid var(--ln);border-radius:8px;background:var(--sf)"><div class="mu">${l}</div><div style="font-size:20px;font-weight:600">${v}</div><div class="mu">${s||""}</div></div>`;
+  const locOpts=["Semua"].concat(LOCS).map(l=>`<option${PB.loc===l?" selected":""}>${l}</option>`).join("");
+  const jenisOpts=["Semua","Barang Masuk","Transfer In","Transfer Out","Koreksi"].map(j=>`<option${PB.jenis===j?" selected":""}>${j}</option>`).join("");
+  const docRows=z.docs.map(o=>`<tr><td>${esc(o.doc)}<td>${esc(o.d)}<td>${esc(o.t)}<td>${esc(o.loc)}<td class="r">${fmt(o.n)}<td class="r">${rp(o.v)}</tr>`).join("");
+  const itemRows=z.items.map(o=>`<tr><td>${esc(o.n)} <span class="mu">(${esc(o.k)})</span><td class="r">${fmt(o.q)}<td class="r">${o.q?rp(o.v/o.q):"–"}<td class="r">${rp(o.v)}</tr>`).join("");
+  const locRows=z.locs.map(o=>`<tr><td><b>${esc(o.loc)}</b> <span class="mu">(${fmt(o.n)} baris)</span><td class="r">${rp(o.bm)}<td class="r">${rp(o.ti)}<td class="r">${rp(o.tout)}<td class="r">${rp(o.ko)}<td class="r">${rp(o.net)}</tr>`).join("")||'<tr><td colspan="6" class="mu">Tidak ada data.</td></tr>';
+  const locTot=z.locs.reduce((a,o)=>({bm:a.bm+o.bm,ti:a.ti+o.ti,tout:a.tout+o.tout,ko:a.ko+o.ko,net:a.net+o.net}),{bm:0,ti:0,tout:0,ko:0,net:0});
+  return `<h2>Rincian Pembelian</h2>
+  <div class="info">Baris <b>Pembelian</b> di laporan HPP dihitung dari <b>Barang Masuk + Transfer In − Transfer Out</b>. <b>Transfer In</b> bukan pembelian ke supplier, melainkan barang pindahan dari lokasi lain (mis. Gudang &rarr; Bar). Di level outlet, Transfer In dan Transfer Out saling menghapus. Di level departemen, transfer tetap tampil sebagai pembelian.</div>
+  <div class="f">
+    <label>Dari<input type="date" value="${PB.from}" onchange="PB.from=this.value;R()"></label>
+    <label>Sampai<input type="date" value="${PB.to}" onchange="PB.to=this.value;R()"></label>
+    <label>Lokasi<select onchange="PB.loc=this.value;R()">${locOpts}</select></label>
+    <label>Jenis<select onchange="PB.jenis=this.value;R()">${jenisOpts}</select></label>
+    <button onclick="PB=null;R()">Reset</button>
+  </div>
+  <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px">
+    ${card("Barang Masuk",rp(z.bm),"Pembelian dari supplier")}
+    ${card("Transfer In",rp(z.ti),"Masuk dari lokasi lain")}
+    ${card("Transfer Out",rp(z.tout),"Keluar ke lokasi lain")}
+    ${card("Koreksi",rp(z.ko),"Void / pembalik")}
+    ${card("Net = Pembelian HPP",rp(z.net),"BM + Transfer In − Transfer Out + Koreksi")}
+  </div>
+  <h3>Ringkasan per Lokasi</h3>
+  <div class="sc"><table>
+    <tr><th>Lokasi<th class="r">Barang Masuk<th class="r">Transfer In<th class="r">Transfer Out<th class="r">Koreksi<th class="r">Net</tr>
+    ${locRows}
+    <tr style="font-weight:600;background:var(--ac2)"><td>Total Outlet<td class="r">${rp(locTot.bm)}<td class="r">${rp(locTot.ti)}<td class="r">${rp(locTot.tout)}<td class="r">${rp(locTot.ko)}<td class="r">${rp(locTot.net)}</tr>
+  </table></div>
+  <p class="mu">Tabel ini <b>selalu menampilkan semua lokasi</b> (tidak ikut filter Lokasi). Perhatikan: <b>Transfer In</b> dan <b>Transfer Out</b> di level outlet hampir saling menghapus, tetapi <b>Transfer In dari Gudang</b> membuat angka Pembelian departemen terlihat lebih besar daripada pembelian riil ke supplier. Lihat kolom <b>Barang Masuk</b> untuk pembelian murni.</p>
+  <h3>Per Dokumen</h3>
+  <div class="sc"><table><tr><th>Dokumen<th>Tanggal<th>Jenis<th>Lokasi<th class="r">Baris<th class="r">Nilai</tr>${docRows||'<tr><td colspan="6" class="mu">Tidak ada data.</td></tr>'}</table></div>
+  <h3>Per Item</h3>
+  <div class="sc"><table><tr><th>Item<th class="r">Qty<th class="r">Harga rata-rata<th class="r">Nilai</tr>${itemRows||'<tr><td colspan="4" class="mu">Tidak ada data.</td></tr>'}</table></div>
+  <p class="mu">Nilai memakai harga aktual saat barang masuk. Kalau harga kosong, dipakai harga Master Item. <b>Transfer Out</b> bernilai negatif karena mengurangi stok. Untuk melihat pembelian murni, pilih Jenis <b>Barang Masuk</b> atau Lokasi <b>Semua</b>.</p>`;
+};
+// ---- Laporan Penjualan ----
+let SR={from:(()=>{const d=new Date();d.setDate(1);return localISO(d)})(),to:today(),d:null};
+V.sales=function(){
+  return `<h2>Laporan Penjualan</h2><div class="info">Dibaca langsung dari sheet <b>ITEM SALES</b>. Tempel export POS ke sheet itu, lalu klik Muat ulang.</div>
+  <div class="f"><label>Dari<input type="date" value="${SR.from}" onchange="SR.from=this.value;sl()"></label><label>Sampai<input type="date" value="${SR.to}" onchange="SR.to=this.value;sl()"></label><button onclick="sl()">&#x21bb; Muat ulang</button></div><div id="srv"></div>`;
+};
+AF.sales=()=>sl();
+function sl(){
+  const v=$("#srv");if(!v)return;v.innerHTML='<p class="mu">Memuat...</p>';
+  google.script.run.withSuccessHandler(d=>{SR.d=d;srRender()}).withFailureHandler(e=>msg("Gagal: "+errMsg(e),1)).getSalesReport(SR.from,SR.to);
+}
+function srRender(){
+  const v=$("#srv"),d=SR.d;if(!v||!d)return;
+  if(d.error){v.innerHTML=`<div class="warn">${esc(d.error)}</div>`;return}
+  const t=d.tot,rp=n=>"Rp "+fmt(n),pc=n=>t.net?(n/t.net*100).toFixed(1)+"%":"–";
+  const card=(l,x)=>`<div style="background:var(--sf);border:1px solid var(--ln);border-radius:8px;padding:10px 14px;min-width:140px"><div class="mu" style="font-size:12px">${l}</div><b style="font-size:17px">${x}</b></div>`;
+  const tbl=(title,first,list,rc)=>`<h3>${title}</h3><div class="sc"><table><tr><th>${first}${rc?'<th class="r">Struk':""}<th class="r">Qty<th class="r">Gross<th class="r">Diskon<th class="r">Net Sales<th class="r">%</tr>${list.map(x=>`<tr><td>${esc(x.n)}${rc?`<td class="r">${fmt(x.rc)}`:""}<td class="r">${fmt(x.qty)}<td class="r">${fmt(x.gross)}<td class="r">${fmt(x.disc)}<td class="r">${fmt(x.net)}<td class="r">${pc(x.net)}</tr>`).join("")}</table></div>`;
+  v.innerHTML=`<p class="mu">Baris terbaca: <b>${fmt(d.rows)}</b> · Tanggal data: ${esc(d.from||"-")} s/d ${esc(d.to||"-")}${d.skipped?" · "+d.skipped+" baris dilewati (tanggal/item kosong)":""}</p>
+  ${d.noNet?'<div class="warn">Kolom "Net Sales" tidak ditemukan di sheet.</div>':""}
+  <div class="f">${card("Net Sales",rp(t.net))}${card("Gross Sales",rp(t.gross))}${card("Diskon",rp(t.disc))}${card("Refund",rp(t.ref))}${card("Jumlah Struk",fmt(t.rc))}${card("Rata-rata / Struk",rp(t.rc?Math.round(t.net/t.rc):0))}${card("Total Qty",fmt(t.qty))}</div>
+  ${Math.abs(d.diff)>1?`<div class="warn">Gross − Diskon − Refund tidak sama dengan Net Sales (selisih Rp ${fmt(d.diff)}). Cek apakah ada baris yang terpotong saat tempel.</div>`:'<div class="info">Cek: Gross − Diskon − Refund = Net Sales, cocok.</div>'}
+  ${tbl("Per Hari","Tanggal",d.day,1)}${tbl("Per Kelompok","Kelompok",d.grp)}${tbl("Per Kategori POS","Kategori",d.cat)}${tbl("Per Shift","Shift",d.shf,1)}${tbl("Menu Terlaris (40 teratas)","Item",d.itm)}`;
+}
+// ---- Penjualan per Item (riwayat harian) ----
+let IT={from:(()=>{const d=new Date();d.setDate(1);return localISO(d)})(),to:today(),q:"",sel:null,d:null};
+V.itm=function(){
+  return `<h2>Penjualan per Item</h2><div class="info">Dibaca dari sheet <b>ITEM SALES</b>. Klik nama item untuk melihat terjual berapa per hari. Item online ([OO]) digabung dengan item aslinya.</div>
+  <div class="f"><label>Dari<input type="date" value="${IT.from}" onchange="IT.from=this.value;itl()"></label>
+  <label>Sampai<input type="date" value="${IT.to}" onchange="IT.to=this.value;itl()"></label>
+  <label>Cari item<input value="${esc(IT.q)}" placeholder="Nama item" oninput="IT.q=this.value;IT.sel=null;itRender()"></label>
+  <button onclick="itl()">&#x21bb; Muat ulang</button></div><div id="itv"></div>`;
+};
+AF.itm=()=>itl();
+function itl(){
+  const v=$("#itv");if(v)v.innerHTML='<p class="mu">Memuat...</p>';
+  google.script.run
+    .withSuccessHandler(d=>{IT.d=d;IT.sel=null;itRender()})
+    .withFailureHandler(e=>msg("Gagal: "+errMsg(e),1))
+    .getItemSales(IT.from,IT.to);
+}
+function itRender(){
+  const v=$("#itv"),d=IT.d;if(!v||!d)return;
+  if(d.error){v.innerHTML=`<div class="warn">${esc(d.error)}</div>`;return}
+  if(d.noNet)v.insertAdjacentHTML("beforebegin","");
+  if(IT.sel!==null&&d.items[IT.sel]){
+    const it=d.items[IT.sel],days=Object.keys(it.d).sort().reverse(),n=days.length;
+    v.innerHTML=`<button onclick="IT.sel=null;itRender()">&larr; Kembali ke daftar</button>
+    <h3>${esc(it.n)}</h3>
+    <p class="mu">Total terjual: <b>${fmt(it.q)}</b> · Net Sales: <b>Rp ${fmt(it.a)}</b> · Hari ada penjualan: ${n} · Rata-rata: ${fmt(n?it.q/n:0)} / hari</p>
+    <div class="sc"><table><tr><th>Tanggal<th class="r">Terjual<th class="r">Net Sales</tr>${days.map(t=>`<tr><td>${esc(t)}<td class="r">${fmt(it.d[t][0])}<td class="r">Rp ${fmt(it.d[t][1])}</tr>`).join("")}</table></div>`;
+    return;
+  }
+  const q=IT.q.trim().toLowerCase();
+  const list=d.items.map((x,i)=>({x,i})).filter(o=>!q||o.x.n.toLowerCase().includes(q));
+  v.innerHTML=`<p class="mu">${list.length} item · ${fmt(d.rows)} baris terbaca</p>
+  <div class="sc"><table><tr><th>Item<th class="r">Terjual<th class="r">Net Sales<th class="r">Hari</tr>${list.slice(0,300).map(o=>`<tr><td><a href="javascript:void(0)" onclick="IT.sel=${o.i};itRender()" style="font-weight:600;text-decoration:none">${esc(o.x.n)}</a><td class="r">${fmt(o.x.q)}<td class="r">Rp ${fmt(o.x.a)}<td class="r">${Object.keys(o.x.d).length}</tr>`).join("")||'<tr><td colspan="4" class="mu">Tidak ada data.</tr>'}</table></div>`;
+}
+/* akhir JSPOS */
+</script>

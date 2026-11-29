@@ -1,0 +1,124 @@
+<script>
+const V={
+stok(){
+  const all=SL=="Semua",locs=all?LOCS:[SL],nmL=all?"Semua Departemen":SL,asof=ST.d&&ST.d<today()?ST.d:"";let total=0;
+  const sv=(l,k)=>asof?stkAt(l,k,asof):stk(l,k);
+  const body=S.items.map(i=>{
+    const ss=locs.map(l=>sv(l,i.k)),neg=ss.some(x=>x<0),sum=ss.reduce((a,x)=>a+x,0),val=ss.reduce((a,x)=>a+Math.max(x,0),0)*(i.p||0);
+    total+=val;
+    return `<tr data-q="${esc((i.k+" "+i.n).toLowerCase())}" class="${neg?"neg":""}"><td><a href="javascript:void(0)" data-k="${esc(i.k)}" onclick="kartuStok(this.dataset.k)" style="font-weight:600;text-decoration:none">${esc(i.n)}</a><td>${esc(i.k)}<td>${esc(i.u)}${ss.map(x=>`<td class="r">${fmt(x)}`).join("")}${all?`<td class="r"><b>${fmt(sum)}</b>`:""}<td class="r">Rp ${fmt4(i.p||0)}<td class="r">Rp ${fmt(val)}</tr>`;
+  }).join("");
+  return `<h2>Stok &amp; Valuasi: ${nmL}</h2><div class="f">
+  <label>Departemen<select onchange="SL=this.value;R()">${["Semua",...LOCS].map(l=>`<option value="${l}" ${l==SL?"selected":""}>${l=="Semua"?"Semua Departemen":l}</option>`).join("")}</select></label>
+  <label>Posisi stok tanggal<input type="date" value="${asof||today()}" ${S.closeDate?`min="${nextDay(S.closeDate)}"`:""} max="${today()}" onchange="ST.d=this.value>=today()?'':this.value;R()"></label>
+  <label>Cari item<input value="${esc(FQ.stok)}" placeholder="Kode / nama" oninput="FQ.stok=this.value;filt(this.value)"></label><span class="mu" id="fc"></span>${S.closeDate?`<span class="mu">Saldo awal dari closing ${esc(S.closeDate)}</span>`:""}</div>
+  <p class="mu">${asof?`Menampilkan stok akhir tanggal <b>${esc(asof)}</b>. <a href="javascript:void(0)" onclick="ST.d='';R()">Kembali ke realtime</a>`:"Realtime: sudah termasuk barang datang, transfer, manufacture, penjualan POS, dan opname sampai saat ini."} Baris merah = stok minus.</p>
+  <div class="sc"><table><tr><th>Nama Item<th>Kode<th>Satuan${locs.map(l=>`<th class="r">${all?l:"Stok"}`).join("")}${all?'<th class="r">Total':""}<th class="r">Harga/Sat<th class="r">Total Nilai</tr>${body}</table></div>
+  <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 16px;background:var(--ac2);border-radius:8px;border:1px solid var(--ac)">
+  <b style="color:var(--ac);font-size:14px">Total Valuasi Persediaan ${nmL}:</b><b style="font-size:18px">Rp ${fmt(total)}</b></div>`;
+},
+masuk(){
+  GN=0;GP=true;
+  return `<h2>Barang Masuk / Pembelian</h2>
+  <div class="info"><b>Harga:</b> isi harga per pcs / per satuan yang dipilih (default satuan = Kemasan bila item punya isi kemasan). Harga per satuan dasar dihitung otomatis. <b>Kosongkan</b> kolom harga untuk memakai harga Master Item. Bila harga berbeda dari Master Item, harga master ikut diperbarui.</div>
+  <div class="f">${sessionHtml()}
+  <label>Dari (Supplier)<input id="src" list="dls" value="${esc(S.sup[0]||"")}" placeholder="Nama supplier"><datalist id="dls">${S.sup.map(s=>`<option value="${esc(s)}">`).join("")}</datalist></label>
+  ${locSel("dst","Tujuan (Ke)")}</div>
+  ${gridHtml()}<button class="p" onclick="saveIn()">Simpan Barang Masuk</button>${DL()}`;
+},
+tf(){
+  GN=0;GP=false;
+  return `<h2>Transfer / Barang Keluar</h2><div class="f">${sessionHtml()}
+  ${locSel("src_tf","Dari Departemen",'onchange="tp()"')}
+  <label>Ke<select id="dst_tf" onchange="tp()"><option value="" disabled selected>-- Pilih --</option><optgroup label="Departemen">${LOCS.map(l=>`<option>${l}</option>`).join("")}</optgroup><optgroup label="Keluar (Non-Manufacture)">${OUTS.map(o=>`<option>${o}</option>`).join("")}</optgroup></select></label>
+  <label>Catatan<input id="cat" type="text" maxlength="60" placeholder="Opsional (wajib jika Lainnya)"></label></div>
+  ${gridHtml()}<div id="tpv"></div><button class="p" onclick="saveTf()">Simpan</button>${DL()}`;
+},
+mf(){
+  MX={r:"",ov:{},rm:{},ex:[]};
+  return `<h2>Manufacture (WIP)</h2><div class="info">Bahan diambil dari <b>lokasi asal</b>, hasil jadi masuk ke <b>lokasi tujuan</b>. Qty bahan boleh diubah untuk produksi ini saja (resep di Master tidak berubah). Bila ada bahan yang stoknya kurang, akan muncul peringatan, tetapi produksi tetap bisa disimpan.</div>
+  <div class="f">${sessionHtml()}
+  ${locSel("mf_o","Lokasi asal (bahan diambil)",'onchange="mfLoc()"')}
+  ${locSel("mf_d","Lokasi tujuan (hasil masuk)",'onchange="mp()"')}
+  <label>Resep (BOM)<input id="r" list="dlr" placeholder="Cari kode / nama resep" oninput="mp()"><datalist id="dlr">${S.rec.map(r=>`<option value="${esc(r.n)}">${esc(r.k)}</option>`).join("")}</datalist></label>
+  <label>Batch<input id="q" type="number" min="0" step="any" value="1" oninput="mp()"></label>
+  <label>Hasil Aktual<input id="h" type="number" min="0" step="any" placeholder="Opsional"></label></div>
+  <div id="mp"></div>
+  <h3>Tambah bahan lain (hanya produksi ini)</h3>
+  <div class="f"><label>Bahan<input id="xb" list="dl" placeholder="Kode / nama"></label><label>Qty<input id="xq" class="n" type="number" min="0" step="any"></label><button onclick="mxAdd()">+ Tambah</button></div>${DL()}`;
+},
+so(){
+  if(!isAdmin)return `<h2>Stock Opname</h2><div class="warn">Menu Stock Opname hanya dapat diakses admin.</div><button class="p" onclick="adminToggle()">Masuk sebagai Admin</button>`;
+  // State SOV/SOM/SOD dipertahankan agar render ulang tidak menimpa hitungan manual user.
+  const soLoc=getLoc("so_l");
+  return `<h2>Stock Opname (Penyesuaian Stok)</h2>
+  <div class="info">Stok sistem disesuaikan dengan hitungan fisik. Selisih dicatat sebagai transaksi <b>Opname</b> dan otomatis ikut ke Laporan HPP. Hasil SO bulanan tim lapangan (sheet <b>Stok Opname</b>) bisa diambil lewat pilihan tanggal. Item yang kolom fisiknya dikosongkan <b>tidak</b> diubah.</div>
+  <div class="f">${sessionHtml("soTable()")}${locSel("so_l","Departemen",'onchange="soDeptChange()"',soLoc)}
+  <label>Jenis<select id="so_t"><option value="Opname">Opname rutin</option><option value="Stok Awal">Stok awal (saldo pembuka)</option></select></label>
+  <label>Ambil dari sheet Stok Opname<select id="so_s" onchange="soPick(this.value)"><option value="">-- pilih tanggal SO --</option></select></label>
+  <button onclick="soReload()">&#x21bb; Muat ulang sheet SO</button>
+  <label>Cari item<input value="${esc(FQ.so)}" placeholder="Kode / nama" oninput="FQ.so=this.value;filt(this.value)"></label><span class="mu" id="fc"></span></div>
+  <div id="soi"></div><div id="sot"></div>
+  <button onclick="saveSoDaily()">Catat Hitungan Saja (stok tidak berubah)</button> <button class="p" onclick="saveSo()">Simpan Penyesuaian Stok</button>`;
+},
+riw(){
+  if(RD)return `<h2>Detail Transaksi</h2><div id="rhv"></div>`;
+  return `<h2>Riwayat &amp; Pengecekan</h2><div class="info">Klik nomor dokumen untuk melihat detail lengkap.</div>
+  <div class="f">
+  <label>PIC (koreksi)<input type="text" value="${esc(sessionPIC)}" oninput="sessionPIC=this.value" placeholder="Nama PIC"></label>
+  <label>Dari tanggal<input type="date" value="${RF.from}" onchange="RF.from=this.value;lh()"></label>
+  <label>Sampai<input type="date" value="${RF.to}" onchange="RF.to=this.value;rh()"></label>
+  <label>Departemen<select onchange="RF.dept=this.value;rh()">${["Semua",...LOCS].map(l=>`<option ${l==RF.dept?"selected":""}>${l}</option>`).join("")}</select></label>
+  <label>Jenis<select onchange="RF.jenis=this.value;rh()">${["Semua",...Object.values(JENIS)].map(l=>`<option ${l==RF.jenis?"selected":""}>${l}</option>`).join("")}</select></label>
+  <label>PIC input<input type="text" value="${esc(RF.pic)}" oninput="RF.pic=this.value;rh()" placeholder="Cari PIC"></label>
+  <label>Cari<input type="text" value="${esc(RF.q)}" oninput="RF.q=this.value;rh()" placeholder="Dokumen / barang"></label>
+  </div><button onclick="lh()">Muat ulang</button><div id="rhv" style="margin-top:12px"></div>`;
+},
+lap(){
+  const d=new Date();d.setDate(0);const def=localISO(d);
+  return `<h2>Laporan</h2><div class="f">
+  <label>Dari<input type="date" value="${LP.from}" onchange="LP.from=this.value;rp()"></label>
+  <label>Sampai<input type="date" value="${LP.to}" onchange="LP.to=this.value;rp()"></label>
+  <label>Departemen<select onchange="LP.dept=this.value;rp()">${["Semua",...LOCS].map(l=>`<option ${l==LP.dept?"selected":""}>${l}</option>`).join("")}</select></label></div>
+  <div id="rpv"></div>
+  <h3>Closing periode</h3>
+  <div class="info">Closing terakhir: <b>${esc(S.closeDate||"belum ada")}</b>. Setelah closing, transaksi bertanggal sama atau sebelumnya tidak bisa diinput. Laporan hanya mencakup data setelah closing. Lakukan closing <b>setelah</b> Stock Opname bulan tersebut selesai diproses.</div>
+  <div class="f"><label>PIC<input value="${esc(sessionPIC)}" oninput="sessionPIC=this.value" placeholder="Nama PIC"></label>
+  <label>Tanggal closing<input type="date" id="cd" max="${today()}" value="${def>S.closeDate?def:""}"></label>
+  <button class="p" onclick="doClose()">Closing (butuh PIN)</button></div>`;
+},
+m_item(){
+  return `<h2>Master Item</h2><div class="f">${picHtml()}<label>Cari<input value="${esc(FQ.item)}" placeholder="Kode / nama" oninput="FQ.item=this.value;filt(this.value)"></label><button class="p" onclick="itemForm()">+ Item Baru</button></div>
+  <div class="sc"><table><tr><th>Nama<th>Kode<th>Kategori<th>Satuan<th class="r">Isi / Kemasan<th class="r">Harga Kemasan<th class="r">Harga Satuan<th></tr>${S.items.map(i=>`<tr data-q="${esc((i.k+" "+i.n).toLowerCase())}"><td>${esc(i.n)}<td>${esc(i.k)}<td>${esc(i.kat||"")}<td>${esc(i.u)}<td class="r">${i.c?fmt(i.c):"–"}<td class="r">${i.pk?"Rp "+fmt(i.pk):"–"}<td class="r">Rp ${fmt4(i.p||0)}<td><button data-k="${esc(i.k)}" onclick="itemForm(this.dataset.k)">Edit</button></tr>`).join("")}</table></div>`;},
+m_bom(){
+  if(MB)return bomEditor();
+  return `<h2>Resep (BOM)</h2><div class="f">${picHtml()}<label>Cari<input value="${esc(FQ.bom)}" placeholder="Kode / nama" oninput="FQ.bom=this.value;filt(this.value)"></label><button class="p" onclick="bomEdit()">+ Resep Baru</button></div>
+  <div class="sc"><table><tr><th>Nama<th>Kode<th class="r">Hasil / batch<th class="r">Bahan<th></tr>${S.rec.map(r=>`<tr data-q="${esc((r.k+" "+r.n).toLowerCase())}"><td>${esc(r.n)}<td>${esc(r.k)}<td class="r">${fmt(r.y)} ${esc(un(r.k))}<td class="r">${r.L.length}<td><button data-k="${esc(r.k)}" onclick="bomEdit(this.dataset.k)">Edit</button></tr>`).join("")}</table></div>`;
+},
+m_conv(){
+  return `<h2>Konversi Satuan</h2><div class="info">1 satuan baru = N &times; satuan dasar. Contoh: satuan dasar Gr, satuan baru Kg, pengali 1000. Satuan <b>Kemasan</b> otomatis tersedia untuk item yang punya isi per kemasan di Master Item.</div>
+  <div class="f">${picHtml()}<label>Barang<input id="ck" list="dl" placeholder="Kode / nama"></label><label>Satuan baru<input id="cu" maxlength="15" placeholder="mis. Kg, Dus"></label><label>Pengali ke satuan dasar<input id="cm" type="number" min="0" step="any"></label><button class="p" onclick="convAdd()">Tambah</button></div>
+  <div class="sc"><table><tr><th>Barang<th>Satuan<th class="r">Pengali<th></tr>${S.conversions.map(c=>`<tr><td>${esc((It(c.k)||{n:c.k}).n)}<td>${esc(c.u)}<td class="r">${fmt(c.m)} ${esc(un(c.k))}<td><button data-k="${esc(c.k)}" data-u="${esc(c.u)}" onclick="convDel(this.dataset.k,this.dataset.u)">Hapus</button></tr>`).join("")||'<tr><td colspan="4" class="mu">Belum ada konversi.</td></tr>'}</table></div>${DL()}`;
+},
+m_sup(){
+  return `<h2>Supplier</h2><div class="f">${picHtml()}<label>Nama supplier<input id="sn" maxlength="60"></label><button class="p" onclick="supAdd()">Tambah</button></div>
+  <div class="sc"><table><tr><th>Supplier<th></tr>${S.sup.map(n=>`<tr><td>${esc(n)}<td><button data-n="${esc(n)}" onclick="supDel(this.dataset.n)">Hapus</button></tr>`).join("")||'<tr><td colspan="2" class="mu">Belum ada supplier.</td></tr>'}</table></div>`;
+}
+};
+const AF={mf:()=>mp(),tf:()=>tp(),riw:()=>{RD?rd():(H.loaded?rh():lh())},stok:()=>filt(FQ.stok),so:()=>soInit(),lap:()=>rp(),m_item:()=>filt(FQ.item),m_bom:()=>filt(FQ.bom)};
+
+const OPEN={};
+function go(t){tab=t;RD=null;MB=null;sb(0);R()}
+function sb(o){$("#sb").classList.toggle("open",!!o);$("#ov").classList.toggle("open",!!o)}
+function hdr(){
+  const nm=x=>x[1]=="so"&&!isAdmin?x[0]+" &#128274;":esc(x[0]);
+  $("#nav").innerHTML=NAV.map(n=>{
+    if(!n.g)return `<button class="${n[1]==tab?"on":""}" onclick="go('${n[1]}')">${n[0]}</button>`;
+    const act=n.i.some(x=>x[1]==tab),open=OPEN[n.g]!==undefined?OPEN[n.g]:act;
+    return `<button class="${act&&!open?"on":""}" onclick="OPEN['${n.g}']=${!open};hdr()">${n.g}<span class="ch">${open?"&#9662;":"&#9656;"}</span></button>`+
+      (open?`<div class="sub">${n.i.map(x=>`<button class="${x[1]==tab?"on":""}" onclick="go('${x[1]}')">${nm(x)}</button>`).join("")}</div>`:"");
+  }).join("");
+}
+function R(){hdr();$("#v").innerHTML=V[tab]();if(AF[tab])AF[tab]()}
+/* akhir JS2 */
+</script>
