@@ -141,7 +141,7 @@ function refresh(manual){
 }
 setInterval(()=>{if(!document.hidden&&lastLoad&&Date.now()-lastLoad>18e4)refresh()},30000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&lastLoad&&Date.now()-lastLoad>6e4)refresh()});
-const __miss=[["JS1",typeof gAdd],["JS2",typeof V],["JS3",typeof saveIn],["JSPOS",typeof hppData],["JS4",typeof itemForm]].filter(x=>x[1]=="undefined").map(x=>x[0]);
+const __miss=[["JS1",typeof gAdd],["JS2",typeof V],["JS3",typeof saveIn],["JSPOS",typeof hppData],["JS4",typeof itemForm],["JSUI",typeof cbInit],["JSDASH",typeof dashInit]].filter(x=>x[1]=="undefined").map(x=>x[0]);
 if(__miss.length)document.getElementById("v").innerHTML='<div class="warn">File belum lengkap / gagal dimuat: '+__miss.join(", ")+'. Tempel ulang file tersebut utuh dari awal sampai baris terakhir.</div>';
 else{hdr();load();}
 /* akhir JS4 */
