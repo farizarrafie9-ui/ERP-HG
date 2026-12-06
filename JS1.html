@@ -21,7 +21,7 @@ const pf=doc=>String(doc||"").split("-")[0];
 
 let S={items:[],rec:[],log:[],sup:[],conversions:[],open:[],closeDate:"",posLog:[],pos:null,posErr:"",posAt:0,salesH:{rows:[],exists:false},salesD:{rows:[],exists:false}}, tab="dash", RD=null;
 let H={rows:[],loaded:false}, J={rows:[],bad:[]}, sessionPIC="", sessionShift="Shift 1";
-let SL="Semua", MX={r:"",ov:{},rm:{},ex:[]}, POH={rows:[],loaded:false};
+let SL="Semua", MX={r:"",ov:{},rm:{},ex:[]}, POH={rows:[],loaded:false,f:"semua",q:""};
 let busy=false, loading=false, saveTick=0, lastLoad=0, adminPin="", EXP=false, GN=0, MB=null;
 let GP=false;
 // Mode admin (Stock Opname hanya untuk admin) + state Stock Opname / Manufacture / Stok harian
@@ -139,9 +139,15 @@ const RF={from:localISO(new Date(Date.now()-6*864e5)),to:today(),dept:"Semua",je
 // ---- Grid multi-baris (Barang Masuk & Transfer) ----
 function gRow(){
   const i=GN++;
-  return `<tr data-i="${i}"><td><input id="gk-${i}" list="dl" placeholder="Nama barang (boleh kode)" oninput="gPreview(${i})" onchange="gUnit(${i})" style="min-width:200px"><td class="r"><input id="gq-${i}" class="n" type="number" min="0" step="any" oninput="tp()"><td id="gs-${i}" class="mu">–${GP?`<td class="r"><input id="gp-${i}" class="n" type="number" min="0" step="any" placeholder="Master" style="width:130px" oninput="gHs(${i})"><td id="gh-${i}" class="r mu">–`:""}<td><button onclick="gDel(this)">&times;</button></tr>`;
+  return `<tr data-i="${i}" class="hasdel">
+  <td data-label="Barang"><input id="gk-${i}" list="dl" placeholder="Nama barang (boleh kode)" oninput="gPreview(${i})" onchange="gUnit(${i})" style="min-width:200px"></td>
+  <td class="r" data-label="Jumlah"><input id="gq-${i}" class="n" type="number" min="0" step="any" oninput="tp()"></td>
+  <td data-label="Satuan" id="gs-${i}" class="mu">–</td>
+  ${GP?`<td class="r" data-label="Harga / satuan"><input id="gp-${i}" class="n" type="number" min="0" step="any" placeholder="Master" style="width:130px" oninput="gHs(${i})"></td><td class="r mu" data-label="Harga dasar" id="gh-${i}">–</td>`:""}
+  <td class="del"><button type="button" onclick="gDel(this)" aria-label="Hapus baris">&times;</button></td>
+  </tr>`;
 }
-const gridHtml=()=>`<div class="sc"><table><tr><th>Barang<th class="r">Jumlah<th>Satuan${GP?'<th class="r">Harga per pcs / satuan (opsional)<th class="r">Harga per satuan dasar':""}<th></tr><tbody id="gb">${gRow()+gRow()+gRow()}</tbody></table></div>
+const gridHtml=()=>`<div class="sc cards"><table class="fgrid"><thead><tr><th>Barang</th><th class="r">Jumlah</th><th>Satuan</th>${GP?'<th class="r">Harga per pcs / satuan (opsional)</th><th class="r">Harga per satuan dasar</th>':""}<th></th></tr></thead><tbody id="gb">${gRow()+gRow()+gRow()}</tbody></table></div>
 <button onclick="gAdd()">+ Baris</button> <button onclick="gPaste()">Tempel dari spreadsheet</button>`;
 function gAdd(){$("#gb").insertAdjacentHTML("beforeend",gRow())}
 function gDel(b){b.closest("tr").remove();if(!document.querySelector("#gb tr"))gAdd();tp()}
