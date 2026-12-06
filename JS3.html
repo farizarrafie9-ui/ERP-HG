@@ -21,9 +21,9 @@ function tp(){
   if(!agg.size){el.innerHTML="";return}
   const src=$("#src_tf").value,dst=$("#dst_tf").value,out=!dst||isOut(dst);
   if(!src){el.innerHTML='<div class="info">Pilih departemen asal untuk melihat stok.</div>';return}
-  el.innerHTML=`<div class="sc"><table><tr><th>Barang<th class="r">Stok ${src}<th class="r">Setelah<th>Status${out?"":`<th class="r">Stok ${dst}<th class="r">Setelah`}</tr>${[...agg.values()].map(({it,q})=>{
+  el.innerHTML=`<div class="sc cards"><table class="mob-cards"><thead><tr><th>Barang</th><th class="r">Stok ${src}</th><th class="r">Setelah</th><th>Status</th>${out?"":`<th class="r">Stok ${dst}</th><th class="r">Setelah</th>`}</tr></thead><tbody>${[...agg.values()].map(({it,q})=>{
     const sa=stk(src,it.k),bad=q>sa,st=stk(dst,it.k);
-    return `<tr class="${bad?"neg":""}"><td>${esc(it.n)}<td class="r">${fmt(sa)} ${esc(it.u)}<td class="r">${fmt(sa-q)}<td>${bad?"Stok kurang":"Cukup"}${out?"":`<td class="r">${fmt(st)}<td class="r">${fmt(st+q)}`}</tr>`}).join("")}</table></div>`;
+    return `<tr class="${bad?"neg":""}"><td data-label="Barang">${esc(it.n)}</td><td class="r" data-label="Stok ${esc(src)}">${fmt(sa)} ${esc(it.u)}</td><td class="r" data-label="Setelah">${fmt(sa-q)}</td><td data-label="Status">${bad?"Stok kurang":"Cukup"}</td>${out?"":`<td class="r" data-label="Stok ${esc(dst)}">${fmt(st)}</td><td class="r" data-label="Setelah">${fmt(st+q)}</td>`}</tr>`}).join("")}</tbody></table></div>`;
 }
 function saveTf(){
   if(!validateSession())return;const rows=gRead(true);if(!rows)return;
@@ -69,9 +69,9 @@ function mp(){
   const b=+$("#q").value||0,o=getLoc("mf_o"),h=$("#h");
   if(h)h.placeholder=fmt(r.y*b)+" "+un(r.k)+" (Estimasi)";
   const L=mLines(r,b);
-  mpEl.innerHTML=`<div id="mlow-w"></div><div class="sc"><table><tr><th>Bahan<th>Satuan<th class="r">Stok ${o?esc(o):"(pilih asal)"}<th class="r">Qty BOM<th class="r">Qty aktual<th>Status<th></tr>${L.map((x,i)=>{
+  mpEl.innerHTML=`<div id="mlow-w"></div><div class="sc cards"><table class="mob-cards"><thead><tr><th>Bahan</th><th>Satuan</th><th class="r">Stok ${o?esc(o):"(pilih asal)"}</th><th class="r">Qty BOM</th><th class="r">Qty aktual</th><th>Status</th><th></th></tr></thead><tbody>${L.map((x,i)=>{
     const st=o?stk(o,x.b):null,bad=st!==null&&st<x.q,diff=!x.x&&x.q!=x.sys;
-    return `<tr id="mr-${i}" class="${bad?"neg":""}"><td>${esc(x.n)}${x.x?'<span class="bdg">tambahan</span>':""}<td>${esc(x.u)}<td class="r">${st===null?"–":fmt(st)}<td class="r">${x.x?"–":fmt(x.sys)}<td class="r"><input class="n" type="number" min="0" step="any" value="${x.q}" data-b="${esc(x.b)}" data-i="${i}" data-s="${x.sys}" data-x="${x.x}" oninput="mq(this)"><td id="ms-${i}">${st===null?"–":bad?"Stok kurang":"Cukup"}${diff?'<span class="bdg">diubah</span>':""}<td><button data-b="${esc(x.b)}" onclick="mxRm(this.dataset.b)">&times;</button></tr>`}).join("")}</table></div>
+    return `<tr id="mr-${i}" class="${bad?"neg ":""}hasdel"><td data-label="Bahan">${esc(x.n)}${x.x?'<span class="bdg">tambahan</span>':""}</td><td data-label="Satuan">${esc(x.u)}</td><td class="r" data-label="Stok ${o?esc(o):"asal"}">${st===null?"–":fmt(st)}</td><td class="r" data-label="Qty BOM">${x.x?"–":fmt(x.sys)}</td><td class="r" data-label="Qty aktual"><input class="n" type="number" min="0" step="any" value="${x.q}" data-b="${esc(x.b)}" data-i="${i}" data-s="${x.sys}" data-x="${x.x}" oninput="mq(this)"></td><td data-label="Status" id="ms-${i}">${st===null?"–":bad?"Stok kurang":"Cukup"}${diff?'<span class="bdg">diubah</span>':""}</td><td class="del"><button type="button" data-b="${esc(x.b)}" onclick="mxRm(this.dataset.b)" aria-label="Hapus bahan">&times;</button></td></tr>`}).join("")}</tbody></table></div>
   <button class="p" onclick="saveMf()">Simpan WIP</button> <button onclick="mxReset()">Kembalikan ke BOM</button>`;
   mBanner();
 }
@@ -79,7 +79,7 @@ function mq(el){
   const q=+el.value||0,i=el.dataset.i,o=getLoc("mf_o"),st=o?stk(o,el.dataset.b):null;
   MX.ov[el.dataset.b]=q;
   const bad=st!==null&&st<q,tr=$("#mr-"+i),c=$("#ms-"+i);
-  if(tr)tr.className=bad?"neg":"";
+  if(tr)tr.className=(bad?"neg ":"")+"hasdel";
   if(c)c.innerHTML=(st===null?"–":bad?"Stok kurang":"Cukup")+(el.dataset.x!="1"&&q!=+el.dataset.s?'<span class="bdg">diubah</span>':"");
   mBanner();
 }
@@ -192,9 +192,9 @@ function soTable(){
   if(!L){el.innerHTML='<div class="info">Pilih departemen dulu untuk menampilkan daftar barang.</div>';return}
   const rows=S.items.map(i=>{
     const s=stkAt(L,i.k,d),has=SOV[i.k]!==undefined,df=has?Math.round((SOV[i.k]-s)*1e4)/1e4:null;
-    return `<tr data-q="${esc((i.k+" "+i.n).toLowerCase())}"><td>${esc(i.n)}<td>${esc(i.k)}<td class="r">${fmt(s)} ${esc(i.u)}<td class="r"><input class="n" type="number" step="any" data-k="${esc(i.k)}" data-s="${s}" value="${has?SOV[i.k]:""}" oninput="sd(this)"><td class="r" id="sd-${esc(i.k)}" style="${df<0?"color:var(--bad)":""}">${df===null?"–":sg(df)}</tr>`;
+    return `<tr data-q="${esc((i.k+" "+i.n).toLowerCase())}"><td data-label="Barang">${esc(i.n)}</td><td data-label="Kode">${esc(i.k)}</td><td class="r" data-label="Sistem (${esc(L)})">${fmt(s)} ${esc(i.u)}</td><td class="r" data-label="Fisik"><input class="n" type="number" step="any" data-k="${esc(i.k)}" data-s="${s}" value="${has?SOV[i.k]:""}" oninput="sd(this)"></td><td class="r" data-label="Selisih" id="sd-${esc(i.k)}" style="${df<0?"color:var(--bad)":""}">${df===null?"–":sg(df)}</td></tr>`;
   }).join("");
-  el.innerHTML=`<p class="mu">Stok sistem = posisi akhir tanggal <b>${esc(d)}</b> di <b>${esc(L)}</b>. Kosongkan kolom fisik bila item tidak dihitung.</p><div class="sc"><table><tr><th>Barang<th>Kode<th class="r">Sistem (${esc(L)})<th class="r">Fisik<th class="r">Selisih</tr>${rows}</table></div><p id="sotv" class="mu"></p>`;
+  el.innerHTML=`<p class="mu">Stok sistem = posisi akhir tanggal <b>${esc(d)}</b> di <b>${esc(L)}</b>. Kosongkan kolom fisik bila item tidak dihitung.</p><div class="sc cards"><table class="mob-cards"><thead><tr><th>Barang</th><th>Kode</th><th class="r">Sistem (${esc(L)})</th><th class="r">Fisik</th><th class="r">Selisih</th></tr></thead><tbody>${rows}</tbody></table></div><p id="sotv" class="mu"></p>`;
   filt(FQ.so);soTot();
 }
 function sd(el){
@@ -258,10 +258,10 @@ function kartuStok(k){
   const it=It(k);if(!it)return;
   const all=SL=="Semua",m=l=>all||l==SL,op=S.open.filter(x=>x.k==k&&m(x.l)),o0=op.reduce((a,x)=>a+x.q,0);
   let saldo=o0;
-  const rows=S.log.concat(S.posLog).filter(x=>x.k==k&&m(x.l)).sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:0).map(x=>{saldo+=x.q;return `<tr><td>${esc(x.d)}<td>${esc(x.l)}<td>${esc(x.doc)}<td>${esc(x.t)}<td class="r">${sg(x.q)}<td class="r">${fmt(saldo)}</tr>`});
-  if(op.length)rows.unshift(`<tr><td>${esc(S.closeDate)}<td><td><td>Saldo awal (closing)<td class="r"><td class="r">${fmt(o0)}</tr>`);
+  const rows=S.log.concat(S.posLog).filter(x=>x.k==k&&m(x.l)).sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:0).map(x=>{saldo+=x.q;return `<tr><td data-label="Tanggal">${esc(x.d)}</td><td data-label="Dept">${esc(x.l)}</td><td data-label="Dokumen">${esc(x.doc)}</td><td data-label="Jenis">${esc(x.t)}</td><td class="r" data-label="Qty">${sg(x.q)}</td><td class="r" data-label="Saldo">${fmt(saldo)}</td></tr>`});
+  if(op.length)rows.unshift(`<tr><td data-label="Tanggal">${esc(S.closeDate)}</td><td data-label="Dept"></td><td data-label="Dokumen"></td><td data-label="Jenis">Saldo awal (closing)</td><td class="r" data-label="Qty"></td><td class="r" data-label="Saldo">${fmt(o0)}</td></tr>`);
   rows.reverse();
-  openMdl(it.n+" — "+(all?"Semua Departemen":SL),rows.length?`<div class="sc"><table><tr><th>Tanggal<th>Dept<th>Dokumen<th>Jenis<th class="r">Qty<th class="r">Saldo</tr>${rows.join("")}</table></div>`:`<p class="mu">Belum ada transaksi.</p>`);
+  openMdl(it.n+" — "+(all?"Semua Departemen":SL),rows.length?`<div class="sc cards"><table class="mob-cards"><thead><tr><th>Tanggal</th><th>Dept</th><th>Dokumen</th><th>Jenis</th><th class="r">Qty</th><th class="r">Saldo</th></tr></thead><tbody>${rows.join("")}</tbody></table></div>`:`<p class="mu">Belum ada transaksi.</p>`);
 }
 
 // ---- Laporan & closing ----
@@ -330,9 +330,14 @@ function voidDoc(){
 // ---- Purchase Order (PO) → simpan sheet + kirim WA Fonnte ----
 function poRow(){
   const i=GN++;
-  return `<tr data-i="${i}"><td><input id="pk-${i}" list="dl" placeholder="Nama barang (boleh kode)" oninput="poPreview(${i})" onchange="poResolve(${i})" style="min-width:200px"><td class="r"><input id="pq-${i}" class="n" type="number" min="0" step="any" oninput="poTot()"><td id="pu-${i}">–<td><button onclick="poDel(this)">&times;</button></tr>`;
+  return `<tr data-i="${i}" class="hasdel">
+  <td data-label="Barang"><input id="pk-${i}" list="dl" placeholder="Nama barang (boleh kode)" oninput="poPreview(${i})" onchange="poResolve(${i})" style="min-width:200px"></td>
+  <td class="r" data-label="Qty"><input id="pq-${i}" class="n" type="number" min="0" step="any" oninput="poTot()"></td>
+  <td data-label="Satuan" id="pu-${i}">–</td>
+  <td class="del"><button type="button" onclick="poDel(this)" aria-label="Hapus baris">&times;</button></td>
+  </tr>`;
 }
-const poGrid=()=>`<div class="sc"><table><tr><th>Barang<th class="r">Qty<th>Satuan<th></tr><tbody id="poBody">${poRow()+poRow()+poRow()}</tbody></table></div>`;
+const poGrid=()=>`<div class="sc cards"><table class="fgrid"><thead><tr><th>Barang</th><th class="r">Qty</th><th>Satuan</th><th></th></tr></thead><tbody id="poBody">${poRow()+poRow()+poRow()}</tbody></table></div>`;
 function poAdd(){$("#poBody").insertAdjacentHTML("beforeend",poRow())}
 function poDel(b){b.closest("tr").remove();if(!document.querySelector("#poBody tr"))poAdd();poTot()}
 function poPreview(i){
@@ -380,7 +385,7 @@ function savePo(){
 }
 V.po=function(){
   return `<h2>Purchase Order</h2>
-  <p class="mu">PO dibuat di web app, tersimpan di sheet <b>PURCHASE ORDER</b>, lalu otomatis dikirim ke grup WA. Stok belum berubah — stok bertambah saat transaksi <b>Barang Datang</b>.</p>
+  <p class="mu">PO dibuat di web app, tersimpan di sheet <b>PURCHASE ORDER</b>, lalu otomatis dikirim ke grup WA. Stok belum berubah — stok bertambah saat transaksi <b>Barang Datang</b>. Jika sampai <b>jam 21:00</b> belum ada PO yang diinput hari ini, sistem mengirim reminder belanja ke grup.</p>
   <div class="f">${sessionHtml(null, today())}
   <label>Supplier (opsional)<input id="po_sup" placeholder="Nama supplier"></label>
   <label>Catatan<textarea id="po_note" rows="2" placeholder="Catatan untuk tim"></textarea></label></div>
@@ -392,10 +397,47 @@ V.po=function(){
 function poHistLoad(force){
   if(POH.loaded&&!force)return;
   run("getPurchaseOrders",[],res=>{
-    POH.rows=(res&&res.rows)||[];POH.loaded=true;
+    // Urutan: paling baru di atas (tanggal terbaru, lalu baris terbaru)
+    POH.rows=((res&&res.rows)||[]).slice().sort((a,b)=>a.d===b.d?(b.row-a.row):(a.d<b.d?1:a.d>b.d?-1:0));
+    POH.loaded=true;
+    if(POH.f===undefined)POH.f="semua";
     if(res&&res.error)msg(res.error,1);
     R();
   });
+}
+// ---- Filter riwayat PO: PIC langsung melihat item yang belum diterima ----
+function poHistCounts(){
+  const a=POH.rows||[],belum=a.filter(r=>r.status!=="Diterima");
+  return {all:a.length,belum:belum.length,sudah:a.length-belum.length,po:new Set(belum.map(r=>r.doc)).size};
+}
+function poHistList(){
+  const f=POH.f||"semua",q=(POH.q||"").trim().toLowerCase();
+  return (POH.rows||[]).filter(r=>{
+    const done=r.status==="Diterima";
+    if(f==="belum"&&done)return false;
+    if(f==="sudah"&&!done)return false;
+    if(!q)return true;
+    return [r.doc,r.sup,r.n,r.k,r.d,r.nIn].join(" ").toLowerCase().includes(q);
+  });
+}
+function poHistChips(){
+  const c=poHistCounts(),f=POH.f||"semua";
+  const b=(k,t,n)=>`<button class="${f===k?"on":""}" onclick="poHistFilter('${k}')">${t} (${n})</button>`;
+  return b("semua","Semua",c.all)+b("belum","Belum diterima",c.belum)+b("sudah","Sudah diterima",c.sudah);
+}
+function poHistSum(){
+  const c=poHistCounts();
+  return c.belum?`<b>${c.belum} item</b> belum diterima dari <b>${c.po} PO</b>. ${c.sudah} item sudah diterima.`:"Semua item PO sudah diterima. &#10003;";
+}
+function poHistFilter(f){
+  POH.f=f;
+  const q=document.getElementById("po_q");if(q)POH.q=q.value;
+  poHistRender();
+}
+function poHistRender(){
+  const c=document.getElementById("po_chips");if(c)c.innerHTML=poHistChips();
+  const s=document.getElementById("po_sum");if(s)s.innerHTML=poHistSum();
+  const b=document.getElementById("po_hist");if(b)b.innerHTML=poHistTable();
 }
 function poHistToggle(all){document.querySelectorAll("#po_hist input.chk").forEach(b=>{if(!b.disabled)b.checked=!!all})}
 function poHistUnits(r){
@@ -430,18 +472,26 @@ function poHistValidate(){
     POH.loaded=false;poHistLoad(true);load();
   });
 }
+function poHistBody(){
+  const rows=poHistList();
+  if(!rows.length)return `<tr><td colspan="11" class="mu">${(POH.rows||[]).length?"Tidak ada item pada filter ini.":"Belum ada PO."}</td></tr>`;
+  return rows.map(r=>`<tr${r.status==="Diterima"?' style="background:var(--ac2)"':""}><td data-label="Pilih"><input type="checkbox" class="chk" data-row="${r.row}" data-poq="${r.qtyOrder||r.q}" data-pou="${esc(r.u)}" data-pon="${esc(r.n||r.k)}" ${r.status==="Diterima"?"disabled":""}></td><td data-label="No PO">${esc(r.doc)}</td><td data-label="Tanggal">${esc(r.d)}</td><td data-label="Barang (PO)">${esc(r.n||r.k)}</td><td data-label="Barang Terima"><input id="bk-${r.row}" list="dl" value="${esc(r.nIn||r.n||r.k)}" style="min-width:180px" oninput="poHistUnit(${r.row})" onchange="poHistUnit(${r.row})" ${r.status==="Diterima"?"disabled":""}></td><td data-label="Satuan Terima"><select id="bu-${r.row}" ${r.status==="Diterima"?"disabled":""}>${poHistUnits(r)}</select></td><td class="r" data-label="Qty PO">${fmt(r.qtyOrder||r.q)} ${esc(r.u)}</td><td class="r" data-label="Qty Terima"><input id="qt-${r.row}" class="n" type="number" min="0" step="any" value="${r.qtyIn||r.qtyOrder||r.q}" style="width:90px" ${r.status==="Diterima"?"disabled":""}></td><td data-label="Status" class="st ${r.status==="Diterima"?"ok":"pend"}">${esc(r.status)}</td><td data-label="Tgl Terima">${esc(r.tdt)}</td><td data-label="Doc IN">${esc(r.docIn)}</td></tr>`).join("");
+}
+function poHistTable(){
+  return `<table class="mob-cards">
+  <thead><tr><th></th><th>No PO</th><th>Tanggal</th><th>Barang (PO)</th><th>Barang Terima</th><th>Satuan Terima</th><th class="r">Qty PO</th><th class="r">Qty Terima</th><th>Status</th><th>Tgl Terima</th><th>Doc IN</th></tr></thead><tbody>${poHistBody()}</tbody></table>`;
+}
 V.po_history=function(){
   poHistLoad(false);
-  const rows=POH.rows||[];
   return `<h2>Riwayat Purchase Order</h2>
   <p class="mu">Centang barang yang sudah datang, lalu validasi. Stok bertambah lewat dokumen <b>Barang Datang</b> dan grup WA mendapat konfirmasi.</p>
-  <div class="f">${sessionHtml()} ${locSel("po_loc","Lokasi Terima","","Gudang")}
-  <button onclick="poHistToggle(1)">Pilih semua</button><button onclick="poHistToggle(0)">Hapus pilihan</button>
+  <div class="f">${sessionHtml()} ${locSel("po_loc","Lokasi Terima","","Gudang")}</div>
+  <div class="f"><label>Cari<input id="po_q" value="${esc(POH.q||"")}" placeholder="No PO / supplier / barang" onchange="POH.q=this.value;poHistRender()"></label>
+  <button onclick="poHistToggle(1)">Pilih semua yang tampil</button><button onclick="poHistToggle(0)">Hapus pilihan</button>
   <button class="p" onclick="poHistValidate()">Validasi Terpilih</button></div>
-  <div class="sc" id="po_hist"><table>
-  <tr><th><th>No PO<th>Tanggal<th>Barang (PO)<th>Barang Terima<th>Satuan Terima<th class="r">Qty PO<th class="r">Qty Terima<th>Status<th>Tgl Terima<th>Doc IN</tr>
-  ${rows.map(r=>`<tr${r.status==="Diterima"?' style="background:var(--ac2)"':""}><td><input type="checkbox" class="chk" data-row="${r.row}" data-poq="${r.qtyOrder||r.q}" data-pou="${esc(r.u)}" data-pon="${esc(r.n||r.k)}" ${r.status==="Diterima"?"disabled":""}><td>${esc(r.doc)}<td>${esc(r.d)}<td>${esc(r.n||r.k)}<td><input id="bk-${r.row}" list="dl" value="${esc(r.nIn||r.n||r.k)}" style="min-width:180px" oninput="poHistUnit(${r.row})" onchange="poHistUnit(${r.row})" ${r.status==="Diterima"?"disabled":""}><td><select id="bu-${r.row}" ${r.status==="Diterima"?"disabled":""}>${poHistUnits(r)}</select><td class="r">${fmt(r.qtyOrder||r.q)} ${esc(r.u)}<td class="r"><input id="qt-${r.row}" class="n" type="number" min="0" step="any" value="${r.qtyIn||r.qtyOrder||r.q}" style="width:90px" ${r.status==="Diterima"?"disabled":""}><td>${esc(r.status)}<td>${esc(r.tdt)}<td>${esc(r.docIn)}</tr>`).join("")||'<tr><td colspan="11" class="mu">Belum ada PO.</td></tr>'}
-  </table></div>${DL()}`;
+  <div id="po_chips" class="chips">${poHistChips()}</div>
+  <p id="po_sum" class="mu">${poHistSum()}</p>
+  <div class="sc cards" id="po_hist">${poHistTable()}</div>${DL()}`;
 };
 /* akhir JS3 */
 </script>
