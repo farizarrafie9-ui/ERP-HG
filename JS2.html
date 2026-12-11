@@ -15,7 +15,7 @@ stok(){
   <label>Cari item<input value="${esc(FQ.stok)}" placeholder="Kode / nama" oninput="FQ.stok=this.value;filt(this.value)"></label><span class="mu" id="fc"></span>${S.closeDate?`<span class="mu">Saldo awal dari closing ${esc(S.closeDate)}</span>`:""}</div>
   <p class="mu">${asof?`Menampilkan stok akhir tanggal <b>${esc(asof)}</b>. <a href="javascript:void(0)" onclick="ST.d='';R()">Kembali ke realtime</a>`:"Realtime: sudah termasuk barang datang, transfer, manufacture, penjualan POS, dan opname sampai saat ini."} Baris merah = stok minus.</p>
   <div class="sc ns"><table><tr><th>Nama Item<th>Satuan${locs.map(l=>`<th class="r">${all?l:"Stok"}`).join("")}${all?'<th class="r">Total':""}<th class="r">Harga/Sat<th class="r">Total Nilai</tr>${body}</table></div>
-  <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 16px;background:var(--ac2);border-radius:8px;border:1px solid var(--ac)">
+  <div class="tot" style="display:flex;justify-content:space-between;align-items:center;padding:12px 16px;background:var(--ac2);border-radius:8px;border:1px solid var(--ac)">
   <b style="color:var(--ac);font-size:14px">Total Valuasi Persediaan ${nmL}:</b><b style="font-size:18px">Rp ${fmt(total)}</b></div>`;
 },
 masuk(){
@@ -37,7 +37,7 @@ tf(){
 },
 mf(){
   MX={r:"",ov:{},rm:{},ex:[]};
-  return `<h2>Manufacture (WIP)</h2><div class="info">Bahan diambil dari <b>lokasi asal</b>, hasil jadi masuk ke <b>lokasi tujuan</b>. Qty bahan boleh diubah untuk produksi ini saja (resep di Master tidak berubah). Bila ada bahan yang stoknya kurang, akan muncul peringatan, tetapi produksi tetap bisa disimpan.</div>
+  return `<h2>Manufacture (WIP)</h2><div class="info">Bahan diambil dari <b>lokasi asal</b>, hasil jadi masuk ke <b>lokasi tujuan</b>. Qty bahan boleh diubah untuk produksi ini saja (resep di Master tidak berubah). Isi satu manufacture, klik <b>Tambah ke Daftar</b>, lalu ulangi untuk item lain — semua manufacture di daftar bisa disimpan sekaligus.</div>
   <div class="f">${sessionHtml()}
   ${locSel("mf_o","Lokasi asal (bahan diambil)",'onchange="mfLoc()"')}
   ${locSel("mf_d","Lokasi tujuan (hasil masuk)",'onchange="mp()"')}
@@ -46,7 +46,10 @@ mf(){
   <label>Hasil Aktual<input id="h" type="number" min="0" step="any" placeholder="Opsional"></label></div>
   <div id="mp"></div>
   <h3>Tambah bahan lain (hanya produksi ini)</h3>
-  <div class="f"><label>Bahan<input id="xb" list="dl" placeholder="Kode / nama"></label><label>Qty<input id="xq" class="n" type="number" min="0" step="any"></label><button onclick="mxAdd()">+ Tambah</button></div>${DL()}`;
+  <div class="f"><label>Bahan<input id="xb" list="dl" placeholder="Kode / nama"></label><label>Qty<input id="xq" class="n" type="number" min="0" step="any"></label><button onclick="mxAdd()">+ Tambah</button></div>
+  <button onclick="typeof mqAdd==='function'?mqAdd():msg('File Js3.html belum terpasang. Tempel ulang Js3.html lalu deploy versi baru.',1)">+ Tambah ke Daftar</button>
+  <div id="mqueue"></div>
+  <button class="p" id="mfsave" onclick="saveMf()">Simpan WIP</button>${DL()}`;
 },
 so(){
   if(!isAdmin)return `<h2>Stock Opname</h2><div class="warn">Menu Stock Opname hanya dapat diakses admin.</div><button class="p" onclick="adminToggle()">Masuk sebagai Admin</button>`;
@@ -109,8 +112,18 @@ m_sup(){
 const AF={mf:()=>mp(),tf:()=>tp(),riw:()=>{RD?rd():(H.loaded?rh():lh())},stok:()=>filt(FQ.stok),so:()=>soInit(),lap:()=>rp(),m_item:()=>filt(FQ.item),m_bom:()=>filt(FQ.bom)};
 
 const OPEN={};
-function go(t){tab=t;RD=null;MB=null;sb(0);R()}
-function sb(o){$("#sb").classList.toggle("open",!!o);$("#ov").classList.toggle("open",!!o)}
+function tabName(t){
+  for(const n of NAV){
+    if(!n.g&&n[1]==t)return n[0];
+    if(n.g){const x=n.i.find(y=>y[1]==t);if(x)return x[0]}
+  }
+  return "ERP";
+}
+function go(t){tab=t;RD=null;MB=null;sb(0);try{window.scrollTo(0,0)}catch(e){}R()}
+function sb(o){
+  const s=$("#sb"),ov=$("#ov");if(s)s.classList.toggle("open",!!o);if(ov)ov.classList.toggle("open",!!o);
+  if(o)setTimeout(()=>{const a=document.querySelector("#nav button.on");if(a&&a.scrollIntoView)a.scrollIntoView({block:"center"})},220);
+}
 function hdr(){
   const nm=x=>x[1]=="so"&&!isAdmin?x[0]+" &#128274;":esc(x[0]);
   $("#nav").innerHTML=NAV.map(n=>{
@@ -119,7 +132,33 @@ function hdr(){
     return `<button class="${act&&!open?"on":""}" onclick="OPEN['${n.g}']=${!open};hdr()">${n.g}<span class="ch">${open?"&#9662;":"&#9656;"}</span></button>`+
       (open?`<div class="sub">${n.i.map(x=>`<button class="${x[1]==tab?"on":""}" onclick="go('${x[1]}')">${nm(x)}</button>`).join("")}</div>`:"");
   }).join("");
+  const title=RD?"Detail Transaksi":MB?"Resep":tabName(tab);
+  const ht=document.getElementById("ht");if(ht)ht.textContent=title;
+  document.title=title+" · ERP Bar & Kitchen";
 }
-function R(){hdr();$("#v").innerHTML=V[tab]();if(AF[tab])AF[tab]()}
+let _thT;
+function tableHints(){
+  clearTimeout(_thT);
+  _thT=setTimeout(()=>{
+    const v=document.getElementById("v");if(!v)return;
+    if(!window.matchMedia||!matchMedia("(max-width:900px)").matches){
+      v.querySelectorAll(".shint").forEach(e=>e.remove());return;
+    }
+    v.querySelectorAll(".sc").forEach(el=>{
+      const over=el.scrollWidth>el.clientWidth+8,n=el.nextElementSibling;
+      if(over){
+        if(!(n&&n.classList.contains("shint"))){
+          const d=document.createElement("div");d.className="shint";d.textContent="Geser tabel ke samping \u2194";el.after(d);
+        }
+      }else if(n&&n.classList.contains("shint"))n.remove();
+    });
+  },60);
+}
+function R(){hdr();$("#v").innerHTML=V[tab]();if(AF[tab])AF[tab]();tableHints()}
+(function(){
+  const v=document.getElementById("v");
+  if(v&&window.MutationObserver)new MutationObserver(tableHints).observe(v,{childList:true,subtree:true});
+  window.addEventListener("resize",tableHints);
+})();
 /* akhir JS2 */
 </script>

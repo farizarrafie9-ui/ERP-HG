@@ -115,7 +115,7 @@ function dwTrend(){
   const best=cur.reduce((a,x)=>x.v>a.v?x:a,{v:0}),chg=ptot>0?(tot-ptot)/ptot*100:null;
   const chips=`<div class="chips">${[7,14,30].map(x=>`<button class="${x==n?"on":""}" onclick="TR.n=${x};dashFill()">${x} hari</button>`).join("")}</div>`;
   const head=`<h3>Tren Penjualan <a href="javascript:void(0)" onclick="go('sales')">Laporan &rarr;</a></h3>`;
-  if(!h.exists||!(h.rows||[]).length)return `<div class="wd w2 tr">${head}<p class="mu">Belum ada data di sheet <b>SALES HARIAN</b>. Tempel laporan malam untuk menampilkan grafik.</p></div>`;
+  if(!h.exists||!(h.rows||[]).length)return `<div class="wd w2 tr">${head}<p class="mu">Belum ada data di <b>laporan cashier</b>. Tempel laporan malam untuk menampilkan grafik.</p></div>`;
   if(!tot&&!ptot)return `<div class="wd w2 tr">${head}${chips}<p class="mu">Tidak ada penjualan tercatat pada ${n} hari terakhir (data terakhir: ${esc(h.to||"-")}).</p></div>`;
   const W=600,H=170,pt=16,pb=22,max=Math.max(...cur.map(x=>x.v),1),bw=W/n,g=Math.min(6,bw*.25);
   const bars=cur.map((x,i)=>{
@@ -168,6 +168,12 @@ AF.dash=()=>dashInit();
 
 // Tandai tombol aktif pada bar bawah (HP)
 const _hdr0=hdr;
-hdr=function(){_hdr0();document.querySelectorAll("#bb button[data-t]").forEach(b=>b.classList.toggle("on",b.dataset.t==tab))};
+hdr=function(){
+  _hdr0();
+  const btns=[...document.querySelectorAll("#bb button[data-t]")],inBB=btns.some(b=>b.dataset.t==tab);
+  btns.forEach(b=>b.classList.toggle("on",b.dataset.t==tab));
+  const menu=document.querySelector("#bb button:last-child");
+  if(menu)menu.classList.toggle("on",!inBB);
+};
 /* akhir JSDASH */
 </script>

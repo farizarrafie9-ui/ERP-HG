@@ -26,6 +26,8 @@ let busy=false, loading=false, saveTick=0, lastLoad=0, adminPin="", EXP=false, G
 let GP=false;
 // Mode admin (Stock Opname hanya untuk admin) + state Stock Opname / Manufacture / Stok harian
 let isAdmin=false, adminAt=0, SOV={}, SOM=null, SOD={rows:[],loaded:false,err:"",noLoc:false}, MFP=null, ST={d:""};
+// Manufacture: antrean beberapa manufacture yang disimpan sekaligus
+let MQ=[];
 const ADMIN_TTL=15*60*1000; // sesi admin otomatis kedaluwarsa setelah 15 menit
 const errMsg=e=>{const m=String((e&&e.message)||e||"").split("\n")[0].replace(/^Error:\s*/,"");return m.length>160?m.slice(0,160)+"…":m};
 const docOf=r=>r&&r.doc?r.doc:"(tanpa nomor)";
@@ -95,7 +97,7 @@ const sessionHtml=(onDate,maxDate)=>`
 let tm;
 function msg(t,bad){const e=$("#m");if(!e)return;e.textContent=t;e.className=bad?"bad":"";e.style.display="block";clearTimeout(tm);tm=setTimeout(()=>e.style.display="none",3500)}
 function validateSession(){
-  if(!sessionPIC.trim()){msg("Isi nama PIC dulu.",1);return false}
+  if(!sessionPIC.trim()){msg("Isi nama PIC dulu.",1);const p=$("#pic");if(p)p.focus();return false}
   const d=$("#d");
   if(d&&(!d.value||d.value<=S.closeDate)){msg("Tanggal harus setelah closing ("+(S.closeDate||"-")+").",1);return false}
   return true;
@@ -121,7 +123,7 @@ function askPin(why){
 }
 
 // Pemanggil server tunggal: cegah klik ganda + error terpusat
-function run(fn,args,ok){
+function run(fn,args,ok,bad){
   if(busy){msg("Masih memproses, tunggu sebentar.",1);return}
   busy=true;msg("Memproses...");
   if(isAdmin){
@@ -130,7 +132,11 @@ function run(fn,args,ok){
   }
   const r=google.script.run
     .withSuccessHandler(res=>{busy=false;saveTick++;if(typeof DW!="undefined")DW.at=0;ok(res||{})})
-    .withFailureHandler(e=>{busy=false;const m=String((e&&e.message)||e||"");if(/PIN/.test(m)){adminPin="";adminAt=0;if(isAdmin)adminLock("PIN tidak benar / sesi berakhir.",1)}msg("Gagal: "+errMsg(m),1)});
+    .withFailureHandler(e=>{
+      busy=false;const m=String((e&&e.message)||e||"");
+      if(/PIN/.test(m)){adminPin="";adminAt=0;if(isAdmin)adminLock("PIN tidak benar / sesi berakhir.",1)}
+      msg("Gagal: "+errMsg(m),1);if(bad)bad(errMsg(m));
+    });
   r[fn](...args);
 }
 

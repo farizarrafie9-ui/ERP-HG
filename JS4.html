@@ -23,14 +23,19 @@ function itemSave(){
   run(edit?"updateItem":"addItem",[req,sessionPIC,pin],r=>{closeMdl();msg(edit?"Item diperbarui":"Item ditambahkan: "+(r.kode||""));load()});
 }
 
-const bomRow=(l,i)=>`<tr><td><input id="bk-${i}" list="dl" value="${esc((It(l.b)||{}).n||l.b)}" oninput="bomU(${i})" style="min-width:200px"><td class="r"><input id="bq-${i}" class="n" type="number" min="0" step="any" value="${esc(l.q)}"><td id="bu-${i}" class="mu">${esc(un(l.b)||"–")}<td><button onclick="bomRm(${i})">&times;</button></tr>`;
+const bomRow=(l,i)=>`<tr class="hasdel">
+<td data-label="Bahan"><input id="bk-${i}" list="dl" value="${esc((It(l.b)||{}).n||l.b)}" oninput="bomU(${i})" style="min-width:200px"></td>
+<td class="r" data-label="Qty per batch"><input id="bq-${i}" class="n" type="number" min="0" step="any" value="${esc(l.q)}"></td>
+<td data-label="Satuan" id="bu-${i}" class="mu">${esc(un(l.b)||"–")}</td>
+<td class="del"><button type="button" onclick="bomRm(${i})" aria-label="Hapus bahan">&times;</button></td>
+</tr>`;
 function bomEditor(){
   const r=MB;
   return `<h2>${r.isNew?"Resep Baru":"Edit Resep"}</h2><div class="f">${picHtml()}
   <label>Item hasil (kode / nama)<input id="bhk" list="dl" value="${esc(r.k)}" ${r.isNew?"":"disabled"} oninput="bomHasil()"></label>
   <label>Nama resep<input id="bhn" value="${esc(r.n)}" maxlength="80"></label>
   <label>Hasil per batch <span id="bhu" class="mu">(${esc(un(r.k))})</span><input id="bhy" type="number" min="0" step="any" value="${esc(r.y)}"></label></div>
-  <h3>Bahan</h3><div class="sc"><table><tr><th>Bahan<th class="r">Qty per batch<th>Satuan<th></tr><tbody id="bl">${r.L.map(bomRow).join("")}</tbody></table></div>
+  <h3>Bahan</h3><div class="sc cards"><table class="fgrid"><thead><tr><th>Bahan</th><th class="r">Qty per batch</th><th>Satuan</th><th></th></tr></thead><tbody id="bl">${r.L.map(bomRow).join("")}</tbody></table></div>
   <button onclick="bomAdd()">+ Bahan</button> <button class="p" onclick="bomSave()">Simpan Resep</button> <button onclick="MB=null;R()">Batal</button> ${r.isNew?"":'<button class="d" onclick="bomDel()">Hapus Resep</button>'}${DL()}`;
 }
 function bomEdit(k){

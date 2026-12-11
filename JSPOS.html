@@ -177,7 +177,7 @@ V.dash=function(){
   const pct=(a,b)=>b?(a/b*100).toLocaleString("id-ID",{maximumFractionDigits:2})+"%":"–";
   const harianReady=z.harian.length>0, deptReady=z.deptRows.length>0;
   const warn=[];
-  if(!harianReady)warn.push('Sheet <b>SALES HARIAN</b> belum berisi penjualan pada periode ini. Tempel laporan malam lengkap dengan baris judulnya.');
+  if(!harianReady)warn.push('Laporan cashier belum berisi penjualan pada periode ini. Tempel laporan malam lengkap dengan baris judulnya.');
   if(!deptReady)warn.push('Sheet <b>SALES DEPT</b> belum berisi recap per departemen. HPP % departemen sengaja dikosongkan, bukan diisi 0%.');
   if(S.salesH&&S.salesH.error)warn.push(esc(S.salesH.error));
   if(S.salesD&&S.salesD.error)warn.push(esc(S.salesD.error));
@@ -188,11 +188,11 @@ V.dash=function(){
   const selBy={};z.d.g.concat([z.gudang]).forEach(x=>{selBy[x.dept]=x.sel||0});
   const selRow=`<tr><td>Selisih Opname</td><td class="r">${rp0(selBy.Kitchen)}</td><td class="r">${rp0(selBy.Bar)}</td><td class="r">${rp0(selBy.Bakery)}</td><td class="r">${rp0(selBy.Gudang)}</td><td class="r">${rp0(z.selAll)}</td></tr>`;
   return `<h2>Dashboard HPP</h2>
-  <div class="info"><b>Cara membaca:</b> HPP dihitung dari stok awal, barang datang, transfer, waste, kalibrasi, dan opname. <b>HPP Outlet Menyeluruh</b> menjumlahkan Kitchen + Bar + Bakery + Gudang; transfer antar lokasi otomatis saling menghapus sehingga tidak dihitung dua kali. Penjualan <b>outlet</b> memakai <b>SALES HARIAN</b>. Penjualan <b>per departemen</b> hanya dipakai setelah recap tersedia di <b>SALES DEPT</b>.</div>
+  <div class="info"><b>Cara membaca:</b> HPP dihitung dari stok awal, barang datang, transfer, waste, kalibrasi, dan opname. <b>HPP Outlet Menyeluruh</b> menjumlahkan Kitchen + Bar + Bakery + Gudang; transfer antar lokasi otomatis saling menghapus sehingga tidak dihitung dua kali. Penjualan <b>outlet</b> memakai <b>laporan cashier</b> (file terpisah). Penjualan <b>per departemen</b> hanya dipakai setelah recap tersedia di <b>SALES DEPT</b>.</div>
   <div class="f"><label>Dari<input type="date" value="${HP.from}" onchange="HP.from=this.value;R()"></label><label>Sampai<input type="date" value="${HP.to}" onchange="HP.to=this.value;R()"></label><button onclick="hpM(0)">Bulan ini</button><button onclick="hpM(-1)">Bulan lalu</button><button onclick="refresh(true)">&#x21bb; Muat ulang</button></div>
   ${warn.map(t=>`<div class="warn">${t}</div>`).join("")}
   <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px">
-    ${card("Penjualan Outlet",rp(z.salesOut),harianReady?(sh.amtCol?"Kolom: "+esc(sh.amtCol)+" · ":"")+z.harian.length+" baris · "+esc(sh.from||"-")+" s/d "+esc(sh.to||"-"):"Menunggu SALES HARIAN")}
+    ${card("Penjualan Outlet",rp(z.salesOut),harianReady?(sh.source?"File: "+esc(sh.source)+" · ":"")+(sh.amtCol?"Kolom: "+esc(sh.amtCol)+" · ":"")+z.harian.length+" baris · "+esc(sh.from||"-")+" s/d "+esc(sh.to||"-"):"Menunggu laporan cashier")}
     ${card("HPP Outlet (3 dept)",rp(z.hppOut),"Kitchen + Bar + Bakery")}
     ${card("HPP Outlet Menyeluruh",rp(z.hppAll),"Termasuk Gudang + waste")}
     ${card("HPP Outlet %",pct(z.hppAll,z.salesOut),z.salesOut?"Dibagi Jumlah Payment":"Belum ada pembagi")}
@@ -217,7 +217,7 @@ V.dash=function(){
   <p class="mu"><b>HPP bukan nilai stok akhir.</b> HPP adalah nilai barang yang terpakai/terjual selama periode. <b>HPP Outlet (3 dept)</b> hanya Kitchen + Bar + Bakery. <b>HPP Outlet Menyeluruh</b> menambahkan Gudang, sehingga susut atau pemakaian yang terjadi di Gudang ikut terlihat. Transfer antar lokasi tidak dihitung dua kali karena barang yang sama keluar dari satu lokasi dan masuk ke lokasi lain dalam outlet yang sama. <b>Semua nilai di tabel ditampilkan positif</b>; kata &ldquo;dikurangkan&rdquo; hanya penanda operasi hitung.</p>
   <p class="mu"><b>Waste &amp; kalibrasi:</b> keduanya sudah masuk ke HPP (tidak dikurangkan lagi). Nilai negatif pada <b>Selisih Opname</b> berarti stok fisik lebih kecil dari stok sistem.</p>
   <p class="mu"><b>Catatan sumber data:</b> penjualan outlet mengambil kolom <b>Pendapatan</b> (kalau kosong, otomatis memakai <b>Total Payment</b> atau <b>Cashier Report Sales</b>). Kolom <b>Expense</b>, <b>Expense 1..4</b>, dan <b>Total Expense</b> adalah kas keluar kasir (iuran, pembelian es batu, dll.), jadi <b>tidak mengurangi penjualan</b> dan tidak masuk pembagi HPP %. Catatan tambahan: jika es batu dibeli untuk kebutuhan produksi/minuman, tetap catat juga di <b>Barang Datang</b> agar ikut masuk komponen Pembelian pada HPP.</p>
-  <p class="mu">Untuk mengisi: spreadsheet → sheet <b>SALES HARIAN</b> (Tanggal, Shift, PIC, Payment Method, Jumlah Payment, Expense, Total Expense, Keterangan) dan sheet <b>SALES DEPT</b> (Tanggal, Departemen, Penjualan). Jalankan <code>setupSheets()</code> sekali jika sheet belum ada.</p>`;
+  <p class="mu">Untuk mengisi: laporan cashier dibaca dari <b>file spreadsheet terpisah</b> (diatur lewat <code>aturLaporanCashier()</code>; kalau belum diset, dipakai tab <b>SALES HARIAN</b> di file ERP). Recap per departemen tetap di sheet <b>SALES DEPT</b> (Tanggal, Departemen, Penjualan). Jalankan <code>setupSheets()</code> sekali jika sheet belum ada.</p>`;
 };
 // ---- Rincian Pembelian (komponen HPP) ----
 let PB=null;
