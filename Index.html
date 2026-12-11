@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b5d55">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>ERP Bar & Kitchen</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+:root{--bg:#f2f4f3;--sf:#fff;--ink:#16221f;--mu:#5d6b67;--ln:#d5dcd9;--ac:#0b5d55;--ac2:#e3efed;--bad:#b3261e;--bb:#fbe9e7;box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "IBM Plex Sans",sans-serif;font-variant-numeric:tabular-nums}
+header{background:var(--ac);padding:12px 16px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+header b{font-size:17px;color:#fff}
+button{font:inherit;cursor:pointer;border:1px solid var(--ln);background:var(--sf);color:var(--ink);border-radius:6px;padding:6px 12px}
+#rf,#admin{background:transparent;border-color:rgba(255,255,255,.5);color:#fff}
+#rf{margin-left:auto}
+#admin.on{background:#f08a5d;border-color:#f08a5d;color:#16221f;font-weight:600}
+#app{display:flex;min-height:100vh}
+#sb{width:240px;flex:none;background:var(--ac);color:#fff;display:flex;flex-direction:column;position:sticky;top:0;height:100vh;overflow-y:auto}
+#sbh{padding:16px;border-bottom:1px solid rgba(255,255,255,.15);display:flex;flex-direction:column;gap:2px}
+#sbh b{font-size:17px}#sbh span{font-size:12px;opacity:.75}
+#nav{padding:8px 0}
+#nav button{display:flex;justify-content:space-between;align-items:center;width:100%;text-align:left;background:none;border:0;border-left:4px solid transparent;border-radius:0;color:#fff;padding:11px 16px}
+#nav button:hover{background:rgba(255,255,255,.08)}
+#nav button.on{background:rgba(255,255,255,.16);border-left-color:#f08a5d;font-weight:600}
+#nav .sub button{padding-left:34px;font-size:14px}
+#nav .ch{font-size:11px;opacity:.75}
+#ct{flex:1;min-width:0}
+header{position:sticky;top:0;z-index:5}
+#mb,#ov{display:none}
+main{max-width:920px;margin:0 auto;padding:16px}
+h2{font-size:19px;margin:4px 0 12px}
+h3{font-size:15px;margin:14px 0 6px}
+.mu{color:var(--mu)}
+.f{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:12px;align-items:flex-end}
+label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mu)}
+input,select,textarea{font:inherit;color:var(--ink);background:var(--sf);border:1px solid var(--ln);border-radius:6px;padding:7px 9px;min-width:140px}
+textarea{width:100%;box-sizing:border-box}
+input.n{min-width:0;width:90px;text-align:right}
+input:disabled{background:var(--ac2);color:var(--mu)}
+button.p{background:var(--ac);color:#fff;border-color:var(--ac);font-weight:600;padding:8px 16px;margin-top:6px}
+button.d{background:var(--bad);color:#fff;border-color:var(--bad)}
+.sc{overflow:auto;max-height:min(62vh,560px);background:var(--sf);border:1px solid var(--ln);border-radius:8px;margin-bottom:12px;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+table{border-collapse:collapse;width:100%}
+th,td{padding:8px 12px;text-align:left;border-bottom:1px solid var(--ln);white-space:nowrap}
+th{font-weight:600;font-size:13px;color:var(--mu);background:var(--ac2)}
+.r{text-align:right}
+/* Header melekat & kolom pertama (nama barang) tetap terlihat saat scroll kanan */
+.sc th{position:sticky;top:0;z-index:3}
+.sc th:first-child,.sc td:first-child:not([colspan]){position:sticky;left:0;z-index:2;background:var(--sf);box-shadow:1px 0 0 var(--ln)}
+.sc th:first-child{z-index:4;background:var(--ac2)}
+.sc tr.neg td:first-child:not([colspan]){background:var(--bb)}
+tr.neg td{background:var(--bb);color:var(--bad)}
+a{color:var(--ac)}
+#m{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;display:none;max-width:90%;z-index:1100}
+#m.bad{background:var(--bad);color:#fff}
+#mdl{display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:999;padding:20px;align-items:center;justify-content:center}
+#mdl-c{background:#fff;width:100%;max-width:800px;border-radius:8px;display:flex;flex-direction:column;max-height:90vh}
+#mdl-h{padding:16px;display:flex;justify-content:space-between;align-items:center;background:var(--ac);color:#fff;border-radius:8px 8px 0 0}
+#mdl-t{margin:0;font-size:16px}
+#mdl-cls{border:none;background:none;font-size:24px;color:#fff;line-height:1}
+#mdl-b{padding:16px;overflow-y:auto;flex:1}
+
+/* ===== v4.1: komponen umum ===== */
+input,select,textarea{box-sizing:border-box}
+.info{background:var(--ac2);border:1px solid #bcd8d3;border-radius:8px;padding:10px 12px;margin:0 0 12px;font-size:14px}
+.warn{background:#fff4e5;border:1px solid #f0c27b;color:#7a4a00;border-radius:8px;padding:10px 12px;margin:0 0 12px;font-size:14px}
+.bdg{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:10px;font-size:11px;font-weight:600;background:var(--ac2);color:var(--ac);vertical-align:middle}
+.bdg.bad{background:var(--bb);color:var(--bad)}
+#sb{height:100vh;height:100dvh;box-sizing:border-box;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+#sbh,#nav{flex:none}
+#nav{padding-bottom:calc(28px + env(safe-area-inset-bottom,0px))}
+#bb{display:none}
+
+/* ===== v4.1: dropdown pencarian (menggantikan datalist bawaan browser) ===== */
+.cb{position:fixed;z-index:1200;background:#fff;border:1px solid var(--ln);border-radius:10px;box-shadow:0 10px 28px rgba(0,0,0,.2);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;max-height:300px}
+.cb .o{padding:10px 12px;border-bottom:1px solid #eef1f0;cursor:pointer;display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.cb .o:last-child{border-bottom:0}
+.cb .o b{font-weight:500;white-space:normal;word-break:break-word}
+.cb .o span{font-size:12px;color:var(--mu);flex:none}
+.cb .o.on,.cb .o:hover{background:var(--ac2)}
+.cb .e{padding:10px 12px;color:var(--mu);font-size:13px}
+
+/* ===== v4.1: dashboard ===== */
+.dg{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px}
+.wd{background:var(--sf);border:1px solid var(--ln);border-radius:12px;padding:14px;min-width:0}
+.wd.w2{grid-column:1/-1}
+.wd h3{margin:0 0 10px;font-size:15px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.wd h3 a{font-size:12px;font-weight:500;text-decoration:none}
+.wd .ls{display:flex;flex-direction:column}
+.wd .li{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid #eef1f0}
+.wd .li:last-child{border-bottom:0}
+.wd .li>div{min-width:0}
+.wd .li b{font-weight:600}
+.wd .sm{font-size:12px;color:var(--mu)}
+.wd .tag{flex:none;font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;background:var(--ac2);color:var(--ac);white-space:nowrap}
+.wd .tag.bad{background:var(--bb);color:var(--bad)}
+.wd .tag.wr{background:#fff4e5;color:#8a5200}
+.hero{grid-column:1/-1;border-radius:14px;color:#fff;padding:18px;background:linear-gradient(135deg,#0b5d55,#12877a);background-size:cover;background-position:center;position:relative;overflow:hidden}
+.hero.img::before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(5,45,40,.88),rgba(5,45,40,.4))}
+.hero>*{position:relative}
+.hero .top{display:flex;gap:14px;align-items:center}
+.hero .logo{width:64px;height:64px;border-radius:14px;background:#fff;object-fit:contain;padding:5px;flex:none}
+.hero .ini{display:flex;align-items:center;justify-content:center;font-weight:700;font-size:22px;color:var(--ac)}
+.hero .gr{font-size:13px;opacity:.85}
+.hero .nm{font-size:20px;font-weight:600;line-height:1.2}
+.hero .dt{font-size:13px;opacity:.85}
+.hero .q{margin-top:14px;padding:10px 12px;border-left:3px solid #f08a5d;background:rgba(255,255,255,.13);border-radius:0 8px 8px 0;font-style:italic}
+.hero button{margin-left:auto;background:transparent;border-color:rgba(255,255,255,.5);color:#fff;align-self:flex-start}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.chips button{padding:3px 10px;font-size:12px;border-radius:14px}
+.chips button.on{background:var(--ac);border-color:var(--ac);color:#fff}
+.kv{display:flex;gap:16px;flex-wrap:wrap;margin:8px 0 0;font-size:13px}
+.kv div{display:flex;flex-direction:column}
+.kv b{font-size:15px}
+.up{color:#1b7a3a}.dn{color:var(--bad)}
+.tr svg{width:100%;height:auto;display:block}
+details.dd{background:var(--sf);border:1px solid var(--ln);border-radius:12px;padding:0 14px;margin-bottom:14px}
+details.dd>summary{cursor:pointer;font-weight:600;padding:12px 0;list-style:none}
+details.dd>summary::before{content:"\25B8 ";color:var(--ac)}
+details.dd[open]>summary::before{content:"\25BE "}
+details.dd[open]{padding-bottom:6px}
+
+/* ===== v4.2: dasar sentuh, fokus, dan kenyamanan mobile ===== */
+*{-webkit-tap-highlight-color:transparent}
+body{overflow-x:hidden}
+button,input,select,textarea{touch-action:manipulation}
+button{transition:background .15s,border-color .15s,transform .1s}
+button:active{transform:translateY(1px)}
+:focus-visible{outline:2px solid #f08a5d;outline-offset:2px}
+#m{pointer-events:none;text-align:center}
+#sbc{display:none}
+.sc{scrollbar-width:thin}
+#ht{min-width:0}
+.shint{display:none}
+
+/* ===== v4.2: tampilan mobile ===== */
+@media(max-width:900px){
+#sb{position:fixed;left:0;top:0;z-index:50;width:min(86vw,310px);transform:translateX(-100%);transition:transform .2s;padding-top:env(safe-area-inset-top,0px)}
+#sb.open{transform:none;box-shadow:6px 0 24px rgba(0,0,0,.3)}
+#sbh{padding:14px 54px 14px 16px;position:relative}
+#sbc{display:flex;position:absolute;top:10px;right:10px;width:38px;height:38px;align-items:center;justify-content:center;border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.08);color:#fff;border-radius:9px;font-size:24px;line-height:1;padding:0}
+#ov.open{display:block;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:40}
+#mb{display:inline-flex;align-items:center;justify-content:center;background:transparent;border-color:rgba(255,255,255,.5);color:#fff;font-size:18px;padding:0;width:40px;min-width:40px}
+header{flex-wrap:nowrap;gap:6px;padding:9px 12px;padding-top:calc(9px + env(safe-area-inset-top,0px))}
+header b#ht{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px;font-weight:600;letter-spacing:.1px}
+#rf{margin-left:0}
+.hl{display:none}
+header button{padding:0;min-width:40px;height:38px;min-height:38px;display:inline-flex;align-items:center;justify-content:center}
+#admin{font-size:15px}
+main{padding:12px 12px calc(94px + env(safe-area-inset-bottom,0px));max-width:100%}
+h2{font-size:18px;margin:2px 0 10px;line-height:1.25}
+h3{font-size:14.5px;margin:14px 0 6px}
+.f{gap:10px;margin-bottom:10px}
+.f>label{flex:1 1 calc(50% - 10px);min-width:0}
+.f>label input,.f>label select,.f>label textarea{min-width:0;width:100%}
+label{font-size:12.5px;gap:3px}
+input,select,textarea{font-size:16px;padding:9px 10px;border-radius:8px}
+input.n{width:86px;min-width:0}
+button{min-height:40px;border-radius:8px}
+button.p{width:100%;padding:11px 16px}
+.sc{max-height:none;border-radius:10px;margin-bottom:12px;overscroll-behavior:contain}
+.shint{display:block;font-size:11px;color:var(--mu);margin:-6px 2px 10px;text-align:right}
+table{font-size:13px}
+th,td{padding:8px 9px;white-space:normal}
+th{font-size:12px}
+th.r,td.r{white-space:nowrap}
+.sc th:first-child,.sc td:first-child:not([colspan]){max-width:46vw}
+.dg{grid-template-columns:1fr;gap:10px;margin-bottom:12px}
+.wd{padding:12px;border-radius:12px}
+.wd h3{font-size:14.5px;margin-bottom:8px}
+.wd .li{padding:8px 0}
+.hero{padding:16px;border-radius:12px}
+.hero .top{gap:10px;align-items:flex-start;padding-right:36px}
+.hero .logo{width:52px;height:52px;border-radius:12px}
+.hero .nm{font-size:17px}
+.hero .gr,.hero .dt{font-size:12px}
+.hero button{position:absolute;top:10px;right:10px;margin:0;padding:0;min-height:32px;min-width:32px;height:32px;font-size:15px}
+.hero .q{font-size:13px;margin-top:12px;padding:9px 11px}
+.kv{gap:12px}
+.kv b{font-size:14px}
+.chips button{min-height:32px;padding:4px 11px}
+.tot{flex-direction:column;align-items:flex-start!important;gap:2px}
+.tot b:last-child{font-size:20px!important}
+details.dd{padding:0 12px;border-radius:10px;margin-bottom:12px}
+details.dd>summary{padding:11px 0}
+#mdl{padding:0;align-items:flex-end}
+#mdl-c{max-width:none;max-height:94vh;max-height:94dvh;border-radius:16px 16px 0 0}
+#mdl-h{padding:14px 16px}
+#mdl-b{padding:14px 16px calc(18px + env(safe-area-inset-bottom,0px))}
+#m{bottom:calc(78px + env(safe-area-inset-bottom,0px));font-size:13px;padding:10px 14px}
+#bb{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:30;background:#fff;border-top:1px solid var(--ln);padding-bottom:env(safe-area-inset-bottom,0px);box-shadow:0 -4px 16px rgba(0,0,0,.08)}
+#bb button{flex:1;border:0;border-radius:0;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:7px 2px 6px;font-size:11px;color:var(--mu);min-height:56px}
+#bb button i{font-style:normal;font-size:20px;line-height:1.1}
+#bb button.on{color:var(--ac);font-weight:600;box-shadow:inset 0 3px 0 var(--ac)}
+#bb button:active{background:var(--ac2)}
+
+/* Tabel form berubah menjadi kartu agar tidak perlu geser ke samping */
+.sc.cards{background:transparent;border:0;border-radius:0;padding:0;overflow:visible;margin-bottom:10px}
+.fgrid thead,.mob-cards thead{display:none}
+.fgrid,.mob-cards,.fgrid tbody,.mob-cards tbody,.fgrid tr,.mob-cards tr,.fgrid td,.mob-cards td{display:block;width:100%}
+.fgrid tr,.mob-cards tr{position:relative;border:1px solid var(--ln);border-radius:12px;background:var(--sf);padding:10px 12px;margin:0 0 10px;box-shadow:0 1px 2px rgba(0,0,0,.03);box-sizing:border-box}
+.fgrid tr.hasdel,.mob-cards tr.hasdel{padding-right:48px}
+.fgrid tr.neg,.mob-cards tr.neg{border-color:#e7b3ae;background:var(--bb)}
+.fgrid tr.neg td,.mob-cards tr.neg td{background:transparent}
+.fgrid td,.mob-cards td{border:0;padding:4px 0;display:flex;align-items:center;gap:10px;white-space:normal;max-width:none!important;box-sizing:border-box}
+.fgrid td::before,.mob-cards td::before{content:attr(data-label);flex:0 0 42%;font-size:12px;color:var(--mu);font-weight:500;line-height:1.3}
+.fgrid td>input:not([type=checkbox]):not([type=radio]),.fgrid td>select,.mob-cards td>input:not([type=checkbox]):not([type=radio]),.mob-cards td>select{flex:1 1 auto;width:100%!important;min-width:0!important;max-width:none}
+.fgrid td>span,.mob-cards td>span{flex:1 1 auto;min-width:0}
+.fgrid td.del,.mob-cards td.del{position:absolute;top:6px;right:6px;padding:0;width:auto}
+.fgrid td.del::before,.mob-cards td.del::before{display:none}
+.fgrid td.del button,.mob-cards td.del button{width:32px;height:32px;min-height:32px;padding:0;border-radius:50%;background:var(--bb);border-color:#e7b3ae;color:var(--bad);font-size:18px;line-height:1}
+/* Form grid: dua kolom pendek, nama barang satu baris penuh */
+.fgrid tr{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px;align-items:start}
+.fgrid tr.hasdel{padding-right:12px}
+.fgrid td{display:flex;flex-direction:column;align-items:stretch;gap:3px;padding:0;min-width:0}
+.fgrid td::before{flex:none;font-size:11px;line-height:1.2}
+.fgrid td[data-label="Barang"],.fgrid td[data-label="Bahan"],.fgrid td[data-label="Resep (BOM)"]{grid-column:1/-1;padding-right:40px}
+.fgrid td[data-label="Hasil aktual"]{grid-column:1/-1}
+.fgrid td.r::before{text-align:left}
+.fgrid td[data-label="Harga / satuan"],.fgrid td[data-label="Harga dasar"]{grid-column:span 1}
+.fgrid td[colspan],.mob-cards td[colspan]{display:block;text-align:center;color:var(--mu);padding:8px 0}
+.fgrid td[colspan]::before,.mob-cards td[colspan]::before{display:none}
+
+/* Riwayat PO: kartu ringkas (satu kartu = satu baris PO) */
+#po_hist .mob-cards tr{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"nopo status" "item item" "date poq" "bin bin" "unit qty" "tin docin";gap:7px 12px;padding:12px 12px 12px 44px}
+#po_hist .mob-cards td{display:flex;flex-direction:column;align-items:stretch;gap:3px;padding:0;min-width:0}
+#po_hist .mob-cards td::before{display:none}
+#po_hist .mob-cards td>input:not([type=checkbox]),#po_hist .mob-cards td>select{width:100%!important;min-width:0!important;max-width:none}
+#po_hist td[data-label="Pilih"]{position:absolute!important;left:10px!important;top:13px;width:auto}
+#po_hist td[data-label="Pilih"] input{width:22px;height:22px;min-width:0;margin:0;padding:0;accent-color:var(--ac)}
+#po_hist td[data-label="No PO"]{grid-area:nopo;font-weight:600;font-size:13px;line-height:1.5}
+#po_hist td[data-label="Status"]{grid-area:status;justify-self:end;align-self:start;font-size:11px;font-weight:600;line-height:1.7;padding:1px 9px;border-radius:999px;background:var(--ac2);color:var(--ac);white-space:nowrap}
+#po_hist td.st.pend{background:#fff3e0;color:#8a4b00}
+#po_hist td.st.ok{background:#e6f4ea;color:#1e6b3a}
+#po_hist td[data-label="Barang (PO)"]{grid-area:item;font-weight:600;font-size:15px;line-height:1.3;padding-right:4px}
+#po_hist td[data-label="Tanggal"]{grid-area:date;font-size:12px;color:var(--mu)}
+#po_hist td[data-label="Qty PO"]{grid-area:poq;font-size:12px;color:var(--mu);text-align:right;white-space:nowrap}
+#po_hist td[data-label="Barang Terima"]{grid-area:bin}
+#po_hist td[data-label="Satuan Terima"]{grid-area:unit}
+#po_hist td[data-label="Qty Terima"]{grid-area:qty;width:108px}
+#po_hist td[data-label="Tgl Terima"]{grid-area:tin}
+#po_hist td[data-label="Doc IN"]{grid-area:docin}
+#po_hist td[data-label="Barang Terima"]::before,#po_hist td[data-label="Satuan Terima"]::before,#po_hist td[data-label="Qty Terima"]::before{display:block;flex:none;content:attr(data-label);font-size:11px;font-weight:500;color:var(--mu);margin-bottom:2px}
+#po_hist td[data-label="Tgl Terima"],#po_hist td[data-label="Doc IN"]{flex-direction:row;align-items:baseline;gap:5px;font-size:12px;color:var(--mu)}
+#po_hist td[data-label="Tgl Terima"]::before{content:"Diterima";font-size:11px}
+#po_hist td[data-label="Doc IN"]::before{content:"Dok IN";font-size:11px}
+#po_hist td[data-label="Tgl Terima"]:empty,#po_hist td[data-label="Doc IN"]:empty{display:none}
+#po_hist tr:has(input.chk:disabled){padding-left:12px}
+#po_hist tr:has(input.chk:disabled) td[data-label="Pilih"]{display:none}
+#po_hist tr:has(.chk:checked){border-color:var(--ac);box-shadow:0 0 0 1px var(--ac)}
+#po_hist tr:has(.chk:checked) td[data-label="No PO"]{color:var(--ac)}
+.fgrid th:first-child,.fgrid td:first-child,.mob-cards th:first-child,.mob-cards td:first-child{position:static!important;left:auto!important;z-index:auto!important;box-shadow:none!important;max-width:none!important}
+}
+/* Daftar manufacture: tombol ubah + hapus */
+#mqueue td.del{display:flex;gap:4px;justify-content:flex-end}
+#mqueue td.del button.ed{color:var(--ac);background:var(--ac2);border-color:#b9d6cd}
+@media(max-width:900px){#mqueue .mob-cards tr.hasdel{padding-right:84px}}
+@media(max-width:480px){
+.f>label{flex:1 1 100%}
+.hero .nm{font-size:16px}
+.hero .logo{width:46px;height:46px}
+#mdl-c{max-height:96vh;max-height:96dvh}
+}
+@media(max-width:380px){
+header b#ht{font-size:14px}
+#bb button{font-size:10px}
+}
+</style></head><body>
+<div id="app">
+<aside id="sb"><div id="sbh"><b>ERP Bar &amp; Kitchen</b><span>Inventory &amp; Produksi &middot; v4.7</span><button id="sbc" onclick="sb(0)" aria-label="Tutup menu">&times;</button></div><nav id="nav"></nav></aside>
+<div id="ov" onclick="sb(0)"></div>
+<div id="ct">
+<header><button id="mb" onclick="sb(1)" aria-label="Buka menu">&#9776;</button><b id="ht">Beranda</b><button id="rf" onclick="refresh(true)" title="Muat ulang" aria-label="Muat ulang">&#x21bb;<span class="hl"> Muat ulang</span></button><button id="admin" onclick="adminToggle()" title="Mode admin" aria-label="Mode admin">&#128274;<span class="hl"> Admin</span></button></header>
+<main id="v"><p style="text-align:center;padding:20px">Memuat data sistem...</p></main>
+</div></div>
+<nav id="bb"><button data-t="dash" onclick="go('dash')"><i>&#127968;</i>Beranda</button><button data-t="stok" onclick="go('stok')"><i>&#128230;</i>Stok</button><button data-t="masuk" onclick="go('masuk')"><i>&#128666;</i>Masuk</button><button data-t="po" onclick="go('po')"><i>&#128203;</i>PO</button><button onclick="sb(1)"><i>&#9776;</i>Menu</button></nav>
+<div id="m" role="status"></div>
+<div id="mdl" onclick="if(event.target===this)closeMdl()"><div id="mdl-c">
+  <div id="mdl-h"><b id="mdl-t"></b><button id="mdl-cls" onclick="closeMdl()">&times;</button></div>
+  <div id="mdl-b"></div>
+</div></div>
+
+<script>window.addEventListener("error",function(e){var v=document.getElementById("v");if(v&&/Memuat data/.test(v.textContent)){var m=String(e.message||e).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]});v.innerHTML='<div class="warn">Kesalahan skrip: '+m+' (baris '+e.lineno+'). Kemungkinan salah satu file JS belum tertempel lengkap.</div>'}});</script>
+<?!= include('JSUI') ?>
+<?!= include('JS1') ?>
+<?!= include('JS2') ?>
+<?!= include('JS3') ?>
+<?!= include('JSPOS') ?>
+<?!= include('JSDASH') ?>
+<?!= include('JS4') ?>
+</body></html>

@@ -46,8 +46,9 @@ mf(){
   <label>Hasil Aktual<input id="h" type="number" min="0" step="any" placeholder="Opsional"></label></div>
   <div id="mp"></div>
   <h3>Tambah bahan lain (hanya produksi ini)</h3>
-  <div class="f"><label>Bahan<input id="xb" list="dl" placeholder="Kode / nama"></label><label>Qty<input id="xq" class="n" type="number" min="0" step="any"></label><button onclick="mxAdd()">+ Tambah</button></div>
-  <button onclick="typeof mqAdd==='function'?mqAdd():msg('File Js3.html belum terpasang. Tempel ulang Js3.html lalu deploy versi baru.',1)">+ Tambah ke Daftar</button>
+  <div class="f"><label>Bahan<input id="xb" list="dl" placeholder="Kode / nama"></label><label>Qty<input id="xq" class="n" type="number" min="0" step="any"></label><button onclick="mxAdd()">Tambah bahan</button></div>
+  <p id="mqerr" class="mu"></p>
+  <button onclick="mqTry()">+ Tambah ke Daftar</button>
   <div id="mqueue"></div>
   <button class="p" id="mfsave" onclick="saveMf()">Simpan WIP</button>${DL()}`;
 },
@@ -76,7 +77,7 @@ riw(){
   <label>Jenis<select onchange="RF.jenis=this.value;rh()">${["Semua",...Object.values(JENIS)].map(l=>`<option ${l==RF.jenis?"selected":""}>${l}</option>`).join("")}</select></label>
   <label>PIC input<input type="text" value="${esc(RF.pic)}" oninput="RF.pic=this.value;rh()" placeholder="Cari PIC"></label>
   <label>Cari<input type="text" value="${esc(RF.q)}" oninput="RF.q=this.value;rh()" placeholder="Dokumen / barang"></label>
-  </div><button onclick="lh()">Muat ulang</button><div id="rhv" style="margin-top:12px"></div>`;
+  </div><button onclick="lh(true)">Muat ulang</button><div id="rhv" style="margin-top:12px"></div>`;
 },
 lap(){
   const d=new Date();d.setDate(0);const def=localISO(d);
@@ -119,7 +120,7 @@ function tabName(t){
   }
   return "ERP";
 }
-function go(t){tab=t;RD=null;MB=null;sb(0);try{window.scrollTo(0,0)}catch(e){}R()}
+function go(t){tab=t;RD=null;MB=null;sb(0);if(typeof DW!=="undefined")DW.hpp=false;try{window.scrollTo(0,0)}catch(e){}R()}
 function sb(o){
   const s=$("#sb"),ov=$("#ov");if(s)s.classList.toggle("open",!!o);if(ov)ov.classList.toggle("open",!!o);
   if(o)setTimeout(()=>{const a=document.querySelector("#nav button.on");if(a&&a.scrollIntoView)a.scrollIntoView({block:"center"})},220);
@@ -155,6 +156,13 @@ function tableHints(){
   },60);
 }
 function R(){hdr();$("#v").innerHTML=V[tab]();if(AF[tab])AF[tab]();tableHints()}
+// Tombol daftar manufacture: tampilkan pesan jelas jika Js3.html belum terpasang
+function mqTry(){
+  if(typeof mqAdd==="function"){mqAdd();return}
+  const el=document.getElementById("mqerr");
+  const t="File Js3.html belum terpasang. Tempel ulang Js3.html, lalu Deploy → New version.";
+  if(el){el.className="warn";el.textContent=t;el.scrollIntoView({block:"center"})}else msg(t,1);
+}
 (function(){
   const v=document.getElementById("v");
   if(v&&window.MutationObserver)new MutationObserver(tableHints).observe(v,{childList:true,subtree:true});

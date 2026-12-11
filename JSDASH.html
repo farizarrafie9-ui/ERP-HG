@@ -145,6 +145,15 @@ function dwAct(){
 
 function dashBody(){return dwHero()+dwSched()+dwPo()+dwLow()+dwAct()+dwTrend()}
 function dashFill(){const e=$("#dw");if(e)e.innerHTML=dashBody()}
+// Dashboard HPP baru dihitung saat bagian lipat dibuka (hemat waktu muat awal).
+function dashHppLoad(el){
+  DW.hpp=!!(el&&el.open);
+  const b=$("#dwhpp");if(!b)return;
+  if(DW.hpp&&!b.dataset.ready){
+    b.innerHTML=_dashHpp().replace("<h2>Dashboard HPP</h2>","");
+    b.dataset.ready="1";
+  }
+}
 function dashInit(force){
   if(DW.loading)return;
   if(!force&&DW.d&&Date.now()-DW.at<6e4){dashFill();return}
@@ -157,12 +166,12 @@ function dashInit(force){
       DW.err=/not found|tidak ditemukan|getDashboardWidgets/i.test(m)?"Fungsi getDashboardWidgets belum ada. Tambahkan file Dashboard.gs di Apps Script lalu deploy ulang.":"Gagal memuat widget: "+m;
       dashFill();
     })
-    .getDashboardWidgets();
+    .getDashboardWidgets(!!force);
 }
 V.dash=function(){
-  const hpp=_dashHpp().replace("<h2>Dashboard HPP</h2>","");
+  const open=!!DW.hpp, hpp=open?_dashHpp().replace("<h2>Dashboard HPP</h2>",""):"";
   return `<div class="dg" id="dw">${dashBody()}</div>
-  <details class="dd" ${DW.hpp?"open":""} ontoggle="DW.hpp=this.open"><summary>Dashboard HPP &amp; Penjualan Outlet</summary>${hpp}</details>`;
+  <details class="dd" ${open?"open":""} ontoggle="dashHppLoad(this)"><summary>Dashboard HPP &amp; Penjualan Outlet</summary><div id="dwhpp"${open?' data-ready="1"':""}>${hpp}</div></details>`;
 };
 AF.dash=()=>dashInit();
 

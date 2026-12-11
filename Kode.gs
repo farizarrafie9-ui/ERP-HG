@@ -18,6 +18,41 @@ var OUTS = ['Kalibrasi', 'Test Food', 'Waste / Spoil', 'Guest Compliment', 'Staf
 var SHIFTS = ['Shift 1', 'Shift 2', 'Shift 3'];
 var SO_SHEET = 'Stok Opname'; // nama tab hasil SO tim lapangan (isi manual tiap bulan)
 
+/* ============ CACHE BACA (mempercepat muat data) ============
+   Data awal, POS, dan widget dashboard disimpan sementara di CacheService.
+   Setiap penyimpanan (audit_) menaikkan DATA_VER sehingga cache lama tidak
+   dipakai lagi. TTL tetap pendek agar perubahan manual di sheet ikut terbaca. */
+var CACHE_TTL = 300;     // detik (5 menit; penyimpanan baru tetap langsung membuang cache)
+var CACHE_MAX = 3000000; // batas ukuran JSON yang dicache (~3 MB)
+function dataVer_() {
+  try { return String(PROP.getProperty('DATA_VER') || '0'); } catch (e) { return '0'; }
+}
+function bumpData_() {
+  try { PROP.setProperty('DATA_VER', String((Number(PROP.getProperty('DATA_VER')) || 0) + 1)); } catch (e) { Logger.log('bump cache gagal: ' + e); }
+}
+function cacheGetObj_(base) {
+  try {
+    var c = CacheService.getScriptCache(), n = Number(c.get(base + '_n') || 0), i, s = '', vals, part;
+    if (!(n > 0)) return null;
+    var keys = [];
+    for (i = 0; i < n; i++) keys.push(base + '_' + i);
+    vals = c.getAll(keys);
+    for (i = 0; i < n; i++) { part = vals[base + '_' + i]; if (part == null) return null; s += part; }
+    return JSON.parse(s);
+  } catch (e) { return null; }
+}
+function cachePutObj_(base, obj, ttl) {
+  try {
+    var s = JSON.stringify(obj);
+    if (!s || s.length > CACHE_MAX) return;
+    var size = 90000, n = Math.ceil(s.length / size), map = {}, i;
+    if (n > 40) return;
+    for (i = 0; i < n; i++) map[base + '_' + i] = s.substr(i * size, size);
+    map[base + '_n'] = String(n);
+    CacheService.getScriptCache().putAll(map, ttl || CACHE_TTL);
+  } catch (e) { Logger.log('cache simpan gagal: ' + e); }
+}
+
 /* ============ SETUP (jalankan sekali dari editor) ============ */
 // 1) Ganti PIN_BARU, jalankan aturPin(), lalu kembalikan nilainya ke 'ganti-ini'.
 function aturPin() {
@@ -485,6 +520,7 @@ function audit_(act, doc, pic, detail) {
     if (sh.getLastRow() === 0) sh.appendRow(['Waktu', 'Email', 'Aksi', 'Dokumen', 'PIC', 'Detail']);
     sh.appendRow([new Date(), safe_(Session.getActiveUser().getEmail() || '-'), safe_(act), safe_(doc), safe_(pic), safe_(detail)]);
   } catch (e) { Logger.log('AUDIT gagal: ' + e); }
+  bumpData_(); // data berubah -> cache baca tidak dipakai lagi
 }
 // Nomor dokumen berurut per jenis per hari: IN-261028-001 (dipanggil di dalam lock)
 function nextDoc_(prefix) {
@@ -690,13 +726,18 @@ function openBal_() {
   for (i = 1; i < v.length; i++) if (parseDate(v[i][0]) === cd) out.push({ l: String(v[i][1]), k: String(v[i][2]), q: Number(v[i][3]) || 0 });
   return out;
 }
-function getInitialData() {
+function getInitialData(force) {
+  var key = 'init_v' + dataVer_(), hit = force ? null : cacheGetObj_(key);
+  if (hit) return hit;
+  var out;
   try {
     var close = closeDate_();
-    return { items: getMasterItems(), logs: logs_(close, ''), recipes: getBOMRecipes(), conversions: getItemConversions(), open: openBal_(), closeDate: close, sup: suppliers_(), salesH: getSalesDaily_(), salesD: getSalesDept_() };
+    out = { items: getMasterItems(), logs: logs_(close, ''), recipes: getBOMRecipes(), conversions: getItemConversions(), open: openBal_(), closeDate: close, sup: suppliers_(), salesH: getSalesDaily_(), salesD: getSalesDept_() };
   } catch (err) {
     return { items: [], logs: [], recipes: [], conversions: [], open: [], closeDate: '', sup: [], salesH: { rows: [] }, salesD: { rows: [] }, error: clientErr_(err, 'Gagal memuat data sistem.') };
   }
+  cachePutObj_(key, out, CACHE_TTL);
+  return out;
 }
 
 /* ============ TULIS DATA ============ */
@@ -788,9 +829,11 @@ function saveSalesTransaction(req) {
 }
 
 /* ============ RIWAYAT & KOREKSI ============ */
-function getHistory(fromDate) {
+function getHistory(fromDate, force) {
+  var from = String(fromDate || ''), ckey = 'hist_v' + dataVer_() + '_' + from.replace(/[^0-9]/g, ''), chit = force ? null : cacheGetObj_(ckey);
+  if (chit) return chit;
   try {
-    var out = [], i, r, d, from = String(fromDate || ''), S, m;
+    var out = [], i, r, d, S, m;
     S = sheet_('MUTASI BARANG'); m = S.m;
     for (i = 1; i < S.v.length; i++) {
       r = S.v[i]; if (!r[m.tgl]) continue; d = parseDate(r[m.tgl]); if (from && d < from) continue;
@@ -806,7 +849,9 @@ function getHistory(fromDate) {
       r = S.v[i]; if (!r[m.tgl]) continue; d = parseDate(r[m.tgl]); if (from && d < from) continue;
       out.push({ d: d, sh: r[m.shift], l: String(r[m.loc] || 'Bar'), t: 'Hasil Produksi', k: String(r[m.kode]).trim(), n: r[m.nama], q: Number(r[m.qty]) || 0, pic: r[m.pic], doc: String(r[m.doc] || 'MFG'), s: 'F' });
     }
-    return { rows: out, needPin: true };
+    var res = { rows: out, needPin: true };
+    cachePutObj_(ckey, res, CACHE_TTL);
+    return res;
   } catch (e) {
     return { rows: [], needPin: true, error: clientErr_(e, 'Gagal memuat riwayat.') };
   }
@@ -1275,9 +1320,14 @@ function posCompute_(after, upto) {
   out.cats = Object.keys(cats).map(function (k2) { return cats[k2]; }).sort(function (a, b) { return b.amt - a.amt; }).slice(0, 200);
   return out;
 }
-function getPosData() {
-  try { return posCompute_(closeDate_(), ''); }
+function getPosData(force) {
+  var key = 'pos_v' + dataVer_(), hit = force ? null : cacheGetObj_(key);
+  if (hit) return hit;
+  var out;
+  try { out = posCompute_(closeDate_(), ''); }
   catch (e) { return { error: clientErr_(e, 'Gagal memuat data POS.') }; }
+  cachePutObj_(key, out, CACHE_TTL);
+  return out;
 }
 
 /* ============ SALES HARIAN & SALES DEPT (sumber angka Dashboard) ============ */

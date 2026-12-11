@@ -116,38 +116,74 @@ function mqBuild(silent){
   const totalCost=mats.reduce((a,x)=>a+x.q*((It(x.b)||{}).p||0),0),hpp=h>0?totalCost/h:0;
   const cur=(It(r.k)||{}).p||0,tot=totStk(r.k);
   const newPrice=hpp>0?(tot>0?(tot*cur+h*hpp)/(tot+h):hpp):0;
-  return {r,o,dst,h,tgl,mats,hpp,newPrice,payload:{
+  const mx={r:r.k,ov:{...MX.ov},rm:{...MX.rm},ex:MX.ex.map(e=>({...e}))};
+  return {r,o,dst,h,tgl,mats,hpp,newPrice,mx,payload:{
     mfg:{d:tgl,shift:sessionShift,k:r.k,batch:b,q:h,pic:sessionPIC,loc:dst,hpp,totalCost},
     bomLogs:mats.map(x=>({d:tgl,shift:sessionShift,dept:o,k:x.b,q:-x.q,u:x.u,pic:sessionPIC})),
     newPrice
   }};
 }
+function mqError(t,id){
+  const el=$("#mqerr");
+  if(el){el.className="warn";el.textContent=t;el.scrollIntoView({block:"nearest"})}
+  const f=id&&$("#"+id);if(f)f.focus();
+  msg(t,1);
+}
+function mqCheck(){
+  if(!sessionPIC.trim())return {t:"Isi nama PIC dulu.",id:"pic"};
+  const d=$("#d");if(d&&(!d.value||d.value<=S.closeDate))return {t:"Tanggal harus setelah closing ("+(S.closeDate||"-")+").",id:"d"};
+  if(!getLoc("mf_o"))return {t:"Pilih lokasi asal (bahan diambil).",id:"mf_o"};
+  if(!getLoc("mf_d"))return {t:"Pilih lokasi tujuan (hasil masuk).",id:"mf_d"};
+  if(!findRec($("#r").value))return {t:"Pilih resep (BOM) dulu.",id:"r"};
+  if(!(+($("#q")||{}).value>0))return {t:"Isi batch lebih dari 0.",id:"q"};
+  return null;
+}
 // Masukkan manufacture yang sedang diisi ke daftar (belum disimpan)
 function mqAdd(){
-  if(typeof MQ==="undefined"){msg("File JS1.html belum diperbarui — tempel ulang semua file lalu deploy versi baru.",1);return}
-  if(busy){msg("Masih memproses, tunggu sebentar.",1);return}
-  if(!validateSession())return;
-  const P=mqBuild(false);if(!P)return;
+  if(typeof MQ==="undefined"){mqError("File JS1.html belum diperbarui — tempel ulang semua file lalu deploy versi baru.");return}
+  if(busy){mqError("Masih memproses, tunggu sebentar.");return}
+  const chk=mqCheck();
+  if(chk){mqError(chk.t,chk.id);return}
+  const P=mqBuild(true);
+  if(!P){mqError("Periksa kembali form manufacture.");return}
   MQ.push(P);
   MX={r:"",ov:{},rm:{},ex:[]};
   ["r","h","xb","xq"].forEach(id=>{const el=$("#"+id);if(el)el.value=""});
   const q=$("#q");if(q)q.value=1;
-  mp();msg(P.r.n+" masuk daftar · "+MQ.length+" manufacture siap disimpan.");
-  const el=$("#r");if(el)el.focus();
+  mp();
+  const er=$("#mqerr");if(er){er.className="mu";er.textContent="Ditambahkan: "+P.r.n+" · "+MQ.length+" manufacture di daftar."}
+  msg(P.r.n+" masuk daftar · "+MQ.length+" manufacture siap disimpan.");
 }
 function mqRm(i){if(typeof MQ==="undefined")return;MQ.splice(i,1);mqList()}
+// Muat item dari daftar kembali ke form untuk diperiksa/diubah
+function mqEdit(i){
+  if(typeof MQ==="undefined")return;
+  const P=MQ[i];if(!P)return;
+  MQ.splice(i,1);
+  const set=(id,v)=>{const e=$("#"+id);if(e&&v!==undefined)e.value=v};
+  set("mf_o",P.o);set("mf_d",P.dst);set("r",P.r.n);set("q",+P.payload.mfg.batch);set("h",P.h||"");
+  MX=P.mx?{r:P.mx.r,ov:{...P.mx.ov},rm:{...P.mx.rm},ex:P.mx.ex.map(e=>({...e}))}:{r:P.r.k,ov:{},rm:{},ex:[]};
+  mp();mqList();
+  const er=$("#mqerr");if(er){er.className="mu";er.textContent="Mengubah: "+P.r.n+" — periksa lalu klik + Tambah ke Daftar."}
+  msg("Item dimuat ke form untuk diperiksa ulang.");
+  const el=$("#r");if(el)el.scrollIntoView({behavior:"smooth",block:"center"});
+}
 function mqHint(){
   const btn=$("#mfsave");if(!btn)return;
   const n=typeof MQ==="undefined"?0:MQ.length;
   btn.textContent=n?"Simpan Semua ("+n+" manufacture)":"Simpan WIP";
+  const er=$("#mqerr");if(!er)return;
+  const ok=mqCheck()===null;
+  if(er.className==="warn"&&ok){er.className="mu";er.textContent=""}
+  if(n&&ok&&er.className!=="warn")er.textContent="Item di form belum masuk daftar — klik + Tambah ke Daftar bila ingin ikut disimpan.";
 }
 // Daftar manufacture yang menunggu disimpan
 function mqList(){
   const el=$("#mqueue");if(!el)return;
   if(typeof MQ==="undefined"){el.innerHTML='<p class="mu">File JS1.html belum diperbarui — tempel ulang semua file lalu deploy versi baru.</p>';return}
   el.innerHTML=MQ.length?`<h3>Daftar manufacture (${MQ.length})</h3>
-  <div class="sc cards"><table class="mob-cards"><thead><tr><th>Produk</th><th class="r">Batch</th><th class="r">Hasil</th><th>Lokasi</th><th class="r">Bahan</th><th></th></tr></thead><tbody>${MQ.map((P,i)=>`<tr class="hasdel"><td data-label="Produk">${esc(P.r.n)} <span class="mu">${esc(P.r.k)}</span></td><td class="r" data-label="Batch">${fmt(+P.payload.mfg.batch)}</td><td class="r" data-label="Hasil">${fmt(P.h)} ${esc(un(P.r.k))}</td><td data-label="Lokasi">${esc(P.o)} &rarr; ${esc(P.dst)}</td><td class="r" data-label="Bahan">${P.mats.length} jenis</td><td class="del"><button type="button" onclick="mqRm(${i})" aria-label="Hapus dari daftar">&times;</button></td></tr>`).join("")}</tbody></table></div>
-  <p class="mu">Semua manufacture di daftar disimpan sekaligus, masing-masing sebagai dokumen MFG terpisah.</p>`
+  <div class="sc cards"><table class="mob-cards"><thead><tr><th>Produk</th><th class="r">Batch</th><th class="r">Hasil</th><th>Lokasi</th><th class="r">Bahan</th><th></th></tr></thead><tbody>${MQ.map((P,i)=>`<tr class="hasdel"><td data-label="Produk">${esc(P.r.n)} <span class="mu">${esc(P.r.k)}</span></td><td class="r" data-label="Batch">${fmt(+P.payload.mfg.batch)}</td><td class="r" data-label="Hasil">${fmt(P.h)} ${esc(un(P.r.k))}</td><td data-label="Lokasi">${esc(P.o)} &rarr; ${esc(P.dst)}</td><td class="r" data-label="Bahan">${P.mats.length} jenis</td><td class="del"><button type="button" class="ed" onclick="mqEdit(${i})" aria-label="Ubah item">&#9998;</button><button type="button" onclick="mqRm(${i})" aria-label="Hapus dari daftar">&times;</button></td></tr>`).join("")}</tbody></table></div>
+  <p class="mu">Klik <b>&#9998;</b> untuk memuat item ke form dan memeriksanya ulang, atau <b>&times;</b> untuk menghapus. Semua manufacture di daftar disimpan sekaligus sebagai dokumen MFG terpisah.</p>`
   :`<p class="mu">Belum ada manufacture di daftar. Isi resep &amp; batch di atas, lalu klik <b>+ Tambah ke Daftar</b>.</p>`;
   mqHint();
 }
@@ -155,9 +191,10 @@ function mqList(){
 function saveMf(){
   if(typeof MQ==="undefined"){msg("File JS1.html belum diperbarui — tempel ulang semua file lalu deploy versi baru.",1);return}
   if(busy){msg("Masih memproses, tunggu sebentar.",1);return}
+  const ae=document.activeElement;if(ae&&ae.blur)ae.blur();
   if(!validateSession())return;
-  const list=[...MQ],cur=mqBuild(true);
-  if(cur)list.push(cur);
+  const list=[...MQ];
+  if(!list.length){const cur=mqBuild(true);if(cur)list.push(cur)}
   if(!list.length){msg("Pilih resep dan isi batch minimal 1.",1);return}
   const need=new Map();
   list.forEach(P=>P.mats.forEach(x=>{
@@ -165,14 +202,17 @@ function saveMf(){
     c.q+=x.q;need.set(key,c);
   }));
   const low=[...need.values()].filter(x=>stk(x.o,x.b)<x.q).map(x=>({...x,st:stk(x.o,x.b)}));
-  if(low.length){
-    openMdl("⚠ Stok bahan tidak cukup",`<p>Total bahan berikut akan <b>minus</b> setelah produksi ini:</p>
-    <div class="sc"><table><tr><th>Bahan<th class="r">Stok<th class="r">Dipakai<th class="r">Sisa</tr>${low.map(x=>`<tr class="neg"><td>${esc(x.n)} <span class="mu">(${esc(x.o)})</span><td class="r">${fmt(x.st)} ${esc(x.u)}<td class="r">${fmt(x.q)}<td class="r">${fmt(x.st-x.q)}</tr>`).join("")}</table></div>
-    <p class="mu">Produksi tetap bisa dilanjutkan. Periksa apakah ada barang datang atau transfer yang belum diinput, atau lakukan Stock Opname.</p>
-    <button class="p" onclick="mfCommitAll()">Tetap Simpan (${list.length} manufacture)</button> <button onclick="closeMdl()">Batal</button>`);
-    MFP=list;return;
-  }
-  MFP=list;mfCommitAll();
+  MFP=list;
+  if(list.length===1&&!low.length){mfCommitAll();return}
+  const rows=list.map(P=>`<div style="border:1px solid var(--ln);border-radius:10px;padding:8px 10px;margin:0 0 8px;background:var(--sf)"><b>${esc(P.r.n)}</b> <span class="mu">${esc(P.r.k)}</span><br><span class="mu">Batch ${fmt(+P.payload.mfg.batch)} &middot; Hasil ${fmt(P.h)} ${esc(un(P.r.k))}</span><br><span class="mu">${esc(P.o)} &rarr; ${esc(P.dst)}</span></div>`).join("");
+  const det=list.map(P=>`<details style="margin:6px 0"><summary style="cursor:pointer;color:var(--ac);font-weight:600">${esc(P.r.n)} &middot; ${fmt(+P.payload.mfg.batch)} batch &middot; ${P.mats.length} bahan</summary><div class="sc"><table><tr><th>Bahan<th class="r">Qty</tr>${P.mats.map(x=>`<tr><td>${esc(x.n)}<td class="r">${fmt(x.q)} ${esc(x.u)}</tr>`).join("")}</table></div></details>`).join("");
+  const warn=low.length?`<div class="warn"><b>&#9888; Stok bahan tidak cukup di lokasi asal.</b> Produksi tetap bisa disimpan; stok bahan akan minus.</div>
+  <div class="sc"><table><tr><th>Bahan<th class="r">Stok<th class="r">Dipakai<th class="r">Sisa</tr>${low.map(x=>`<tr class="neg"><td>${esc(x.n)} <span class="mu">(${esc(x.o)})</span><td class="r">${fmt(x.st)} ${esc(x.u)}<td class="r">${fmt(x.q)}<td class="r">${fmt(x.st-x.q)}</tr>`).join("")}</table></div>`:"";
+  openMdl("Periksa sebelum simpan",`<p class="mu">Periksa kembali daftar dan rincian bahan. Bila ada yang salah, tutup lalu klik <b>&#9998;</b> pada daftar untuk mengubah item.</p>
+  ${warn}
+  ${rows}
+  <h3>Rincian bahan</h3>${det}
+  <button class="p" onclick="mfCommitAll()">Simpan ${list.length} manufacture</button> <button onclick="closeMdl()">Batal / periksa lagi</button>`);
 }
 // Simpan berurutan agar stok & HPP tiap dokumen tetap akurat
 function mfCommitAll(){
@@ -356,12 +396,12 @@ function doClose(){
 }
 
 // ---- Riwayat ----
-function lh(){
+function lh(force){
   const v=$("#rhv");if(v)v.innerHTML='<p class="mu">Memuat riwayat...</p>';
   google.script.run
     .withSuccessHandler(r=>{H={rows:(r&&r.rows)||[],loaded:true};if(r&&r.error)msg(r.error,1);RD?rd():rh()})
     .withFailureHandler(e=>msg("Gagal muat riwayat: "+((e&&e.message)||e),1))
-    .getHistory(RF.from);
+    .getHistory(RF.from,!!force);
 }
 function rh(){
   const v=$("#rhv");if(!v)return;

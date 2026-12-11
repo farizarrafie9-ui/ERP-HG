@@ -110,19 +110,66 @@ function apply(d){
   SC.n=-1;SA.sig="";lastLoad=Date.now();
 }
 function showFail(t){$("#v").innerHTML=`<div class="warn">${esc(t)}</div><button class="p" onclick="load()">Coba lagi</button>`}
-function load(){
-  let done=false;
-  $("#v").innerHTML='<p style="text-align:center;padding:20px">Memuat data sistem...</p>';
-  const to=setTimeout(()=>{if(!done){done=true;showFail("Server tidak merespons (30 detik). Periksa koneksi lalu coba lagi.")}},30000);
+// Simpan snapshot data terakhir di browser supaya tampilan langsung muncul saat dibuka lagi.
+const CKEY="erp.v47.init", PKEY="erp.v47.pos", CMAX=3500000, CAGE=36e5; // maks ~3,5 MB, berlaku 1 jam
+function saveCache(d){
+  try{
+    if(!d||d.error)return;
+    const s=JSON.stringify({t:Date.now(),d});
+    if(s.length>CMAX){localStorage.removeItem(CKEY);return}
+    localStorage.setItem(CKEY,s);
+  }catch(e){}
+}
+function readCache(){
+  try{
+    const s=localStorage.getItem(CKEY);if(!s)return null;
+    const o=JSON.parse(s);
+    if(!o||!o.d||!o.t||Date.now()-o.t>CAGE)return null;
+    return o;
+  }catch(e){return null}
+}
+function savePosCache(r){
+  try{
+    if(!r||r.error)return;
+    const s=JSON.stringify({t:Date.now(),r});
+    if(s.length>CMAX){localStorage.removeItem(PKEY);return}
+    localStorage.setItem(PKEY,s);
+  }catch(e){}
+}
+function readPosCache(){
+  try{
+    const s=localStorage.getItem(PKEY);if(!s)return null;
+    const o=JSON.parse(s);
+    if(!o||!o.r||!o.t||Date.now()-o.t>CAGE)return null;
+    return o;
+  }catch(e){return null}
+}
+function load(useCache){
+  let done=false,fromCache=false;
+  const c=useCache?readCache():null;
+  if(c){
+    try{
+      apply(c.d);
+      const pc=readPosCache();
+      if(pc){S.pos=pc.r;S.posLog=pc.r.logs||[];S.posAt=pc.t;S.posErr="";SC.n=-1;SA.sig=""}
+      H.loaded=false;R();fromCache=true;msg("Data tersimpan ditampilkan, sedang memperbarui...");
+    }catch(e){fromCache=false}
+  }
+  if(!fromCache)$("#v").innerHTML='<p style="text-align:center;padding:20px">Memuat data sistem...</p>';
+  // Panggil POS & widget dashboard berbarengan dengan data awal (tidak menunggu bergantian).
+  try{loadPos()}catch(e){}
+  try{if(typeof dashInit==="function")dashInit()}catch(e){}
+  const to=setTimeout(()=>{if(!done){done=true;if(fromCache)msg("Gagal memperbarui data. Menampilkan data tersimpan.",1);else showFail("Server tidak merespons (30 detik). Periksa koneksi lalu coba lagi.")}},30000);
   google.script.run
     .withSuccessHandler(d=>{
       if(done)return;done=true;clearTimeout(to);
-      if(!d){showFail("Data kosong dari server.");return}
-      apply(d);H.loaded=false;
+      if(!d){if(fromCache)msg("Gagal memperbarui data. Menampilkan data tersimpan.",1);else showFail("Data kosong dari server.");return}
+      apply(d);H.loaded=false;saveCache(d);
       if(d.error)msg("Peringatan server: "+errMsg(d.error),1);
-      R();loadPos();
+      R();
+      if(!S.pos&&!posLoading)loadPos();
     })
-    .withFailureHandler(e=>{if(done)return;done=true;clearTimeout(to);showFail("Gagal memuat: "+errMsg(e))})
+    .withFailureHandler(e=>{if(done)return;done=true;clearTimeout(to);if(fromCache)msg("Gagal memperbarui: "+errMsg(e),1);else showFail("Gagal memuat: "+errMsg(e))})
     .getInitialData();
 }
 // Muat ulang senyap: form yang sedang diisi tidak dihapus, hanya pratinjau/tabel yang dihitung ulang
@@ -137,17 +184,18 @@ function refresh(manual){
       if(!d||d.error){if(manual)msg((d&&d.error)||"Gagal memuat ulang.",1);return}
       if(tick!==saveTick){if(manual)msg("Ada penyimpanan baru, coba lagi.",1);return}
       apply(d);
-      if(["stok","pos","hpp","dash"].includes(tab))R();else if(["tf","mf"].includes(tab))AF[tab]();else if(tab=="riw"&&!RD)lh();
-      loadPos();
+      saveCache(d);
+      if(["stok","pos","hpp","dash"].includes(tab))R();else if(["tf","mf"].includes(tab))AF[tab]();else if(tab=="riw"&&!RD)lh(!!manual);
+      loadPos(!!manual);
       if(manual)msg("Data diperbarui");
     })
     .withFailureHandler(e=>{if(done)return;done=true;clearTimeout(to);loading=false;if(manual)msg("Gagal memuat ulang: "+errMsg(e),1)})
-    .getInitialData();
+    .getInitialData(!!manual);
 }
 setInterval(()=>{if(!document.hidden&&lastLoad&&Date.now()-lastLoad>18e4)refresh()},30000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&lastLoad&&Date.now()-lastLoad>6e4)refresh()});
 const __miss=[["JS1",typeof gAdd],["JS2",typeof V],["JS3",typeof saveIn],["JSPOS",typeof hppData],["JS4",typeof itemForm],["JSUI",typeof cbInit],["JSDASH",typeof dashInit]].filter(x=>x[1]=="undefined").map(x=>x[0]);
 if(__miss.length)document.getElementById("v").innerHTML='<div class="warn">File belum lengkap / gagal dimuat: '+__miss.join(", ")+'. Tempel ulang file tersebut utuh dari awal sampai baris terakhir.</div>';
-else{hdr();load();}
+else{hdr();load(true);}
 /* akhir JS4 */
 </script>

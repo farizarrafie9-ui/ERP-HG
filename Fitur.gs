@@ -21,6 +21,7 @@ function aturLaporanCashier(id, sheetName) {
   if (m) id = m[1];
   if (id) PROP.setProperty('CASHIER_ID', id);
   if (sheetName != null && String(sheetName).trim() !== '') PROP.setProperty('CASHIER_SHEET', String(sheetName).trim());
+  if (typeof bumpData_ === 'function') bumpData_();
   var sh = cashierSheet_();
   if (!sh) throw new Error('File laporan cashier tidak bisa dibuka. Pastikan akun pemilik web app punya akses (minimal Viewer) ke file tersebut.');
   Logger.log('Laporan cashier: ' + sh.getParent().getName() + ' / ' + sh.getName());

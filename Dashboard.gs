@@ -12,12 +12,14 @@ function aturBranding(nama, logoUrl, bannerUrl) {
   if (nama != null && String(nama) !== '') PROP.setProperty('BRAND_NAME', String(nama).substring(0, 60));
   if (logoUrl != null) PROP.setProperty('BRAND_LOGO', String(logoUrl).trim());
   if (bannerUrl != null) PROP.setProperty('BRAND_BANNER', String(bannerUrl).trim());
+  if (typeof bumpData_ === 'function') bumpData_();
   return brand_();
 }
 // Contoh: aturJadwal('https://docs.google.com/spreadsheets/d/XXXX/edit')  atau  aturJadwal('ID1,ID2')
 function aturJadwal(ids) {
   PROP.setProperty('SCHEDULE_ID', String(ids || '').trim());
   CacheService.getScriptCache().remove('sched_' + ymd_(Date.now()));
+  if (typeof bumpData_ === 'function') bumpData_();
   return scheduleIds_();
 }
 // Cek hasil pembacaan jadwal hari ini (lihat Logger / Execution log)
@@ -54,13 +56,17 @@ function scheduleIds_() {
 
 /* ============ ENTRY POINT ============ */
 // Satu panggilan untuk semua widget yang butuh data server. Tiap bagian terisolasi: satu gagal, yang lain tetap tampil.
-function getDashboardWidgets() {
+function getDashboardWidgets(force) {
+  var canCache = (typeof dataVer_ === 'function' && typeof cacheGetObj_ === 'function' && typeof cachePutObj_ === 'function');
+  var key = canCache ? 'dash_v' + dataVer_() : '', hit = canCache && !force ? cacheGetObj_(key) : null;
+  if (hit) return hit;
   var out = { today: ymd_(Date.now()), brand: brand_(), minStok: {}, recent: [], po: { docs: [], nDocs: 0, rows: 0 }, sched: null, errs: {} };
   try { out.brand = brand_(); } catch (e0) { out.errs.brand = 'Branding gagal dibaca.'; }
   try { out.minStok = minStok_(); } catch (e1) { out.errs.min = clientErr_(e1, 'Kolom Min Stok gagal dibaca.'); }
   try { out.recent = recentActivity_(12); } catch (e2) { out.errs.act = clientErr_(e2, 'Aktivitas terakhir gagal dimuat.'); }
   try { out.po = pendingPo_(); } catch (e3) { out.errs.po = clientErr_(e3, 'Data PO gagal dimuat.'); }
   try { out.sched = todaySchedule_(); } catch (e4) { out.sched = { ok: false, err: clientErr_(e4, 'Jadwal gagal dimuat.'), groups: [], off: [] }; }
+  if (canCache) cachePutObj_(key, out, typeof CACHE_TTL === 'number' ? CACHE_TTL : 300);
   return out;
 }
 

@@ -2,19 +2,20 @@
 /* ---- Penjualan POS, pemetaan menu, Laporan HPP ---- */
 let posLoading=false, MU=null;
 function clearPos(){S.posLog=[];S.pos=null;S.posAt=0;SC.n=-1;SA.sig=""}
-function loadPos(){
+function loadPos(force){
   if(posLoading)return;posLoading=true;
   google.script.run
     .withSuccessHandler(r=>{
       posLoading=false;
       if(!r||r.error){S.posErr=r&&r.error?errMsg(r.error):"Gagal memuat data penjualan POS.";clearPos()}
-      else{S.posLog=r.logs||[];S.pos=r;S.posErr="";S.posAt=Date.now();SC.n=-1;SA.sig=""}
+      else{S.posLog=r.logs||[];S.pos=r;S.posErr="";S.posAt=Date.now();SC.n=-1;SA.sig="";if(typeof savePosCache==="function")savePosCache(r)}
       posAfter();
     })
     .withFailureHandler(e=>{posLoading=false;S.posErr="Gagal memuat data POS: "+errMsg(e);clearPos();posAfter()})
-    .getPosData();
+    .getPosData(!!force);
 }
 function posAfter(){
+  if(!lastLoad)return; // tunggu data awal selesai dimuat agar tidak render kosong
   if(["stok","pos","hpp","dash"].includes(tab))R();
   else if(["tf","mf"].includes(tab)&&AF[tab])AF[tab]();
 }
@@ -22,10 +23,10 @@ function posAfter(){
 V.pos=function(){
   const p=S.pos,i=(p&&p.info)||{};
   let h=`<h2>Penjualan POS</h2><div class="info"><b>Cara pakai:</b> tempel (paste) seluruh data export POS beserta baris judulnya ke sheet <b>ITEM SALES</b>. Bahan baku berkurang otomatis dari resep, tanpa input apa pun di aplikasi. Nama item yang berbeda-beda cukup dipetakan sekali di bawah ini.</div>`;
-  if(!p)return h+(S.posErr?`<div class="warn">${esc(S.posErr)}</div>`:`<p class="mu">Memuat data penjualan...</p>`)+`<button onclick="loadPos()">Muat ulang data POS</button>`;
+  if(!p)return h+(S.posErr?`<div class="warn">${esc(S.posErr)}</div>`:`<p class="mu">Memuat data penjualan...</p>`)+`<button onclick="loadPos(true)">Muat ulang data POS</button>`;
   if(!i.exists)return h+`<div class="warn">Sheet <b>ITEM SALES</b> belum ada. Buat sheet dengan nama tersebut lalu tempel data export POS.</div>`;
   if(i.error)return h+`<div class="warn">${esc(i.error)}</div>`;
-  h+=`<div class="f">${picHtml()}<button onclick="loadPos()">Muat ulang data POS</button></div>
+  h+=`<div class="f">${picHtml()}<button onclick="loadPos(true)">Muat ulang data POS</button></div>
   <p class="mu">Baris dipakai: <b>${fmt(i.used)}</b> · Tanggal: ${esc(i.from||"-")} s/d ${esc(i.to||"-")} · Kolom nilai: <b>${esc(i.amtCol||"tidak ditemukan")}</b>${S.posAt?" · Diperbarui "+new Date(S.posAt).toLocaleTimeString("id-ID"):""}</p>`;
   if(!i.amtCol)h+=`<div class="warn">Kolom nilai penjualan tidak ditemukan, jadi pendapatan terbaca 0. Buat sheet <b>PENGATURAN</b> dengan baris: <b>kolom_nilai</b> di kolom A dan nama judul kolom nilai di kolom B.</div>`;
   if(i.skipped)h+=`<p class="mu">${i.skipped} baris dilewati (tanggal / qty tidak terbaca).</p>`;
@@ -138,7 +139,7 @@ V.hpp=function(){
   rows+=row("<b>Total Pembelian FnB</b>","",tBeli,pct(tBeli,tot),"font-weight:600")+row("<b>Total Harga Pokok Penjualan FnB</b>","",tHpp,pct(tHpp,tot),"font-weight:600")+
     row("<b>Total Waste (memo)</b>","",tW,pct(tW,tot),"color:var(--mu)")+row("<b>Total Selisih Opname (memo)</b>","",tSel,pct(tSel,tot),"color:var(--mu)")+row("<b><i>Margin Kotor</i></b>","",margin,pct(margin,tot),"font-weight:600;background:var(--ac2)");
   return `<h2>Laporan HPP &amp; Margin Kotor</h2>
-  <div class="f"><label>Dari<input type="date" value="${HP.from}" onchange="HP.from=this.value;R()"></label><label>Sampai<input type="date" value="${HP.to}" onchange="HP.to=this.value;R()"></label><button onclick="hpM(0)">Bulan ini</button><button onclick="hpM(-1)">Bulan lalu</button><button onclick="refresh(true);loadPos()">&#x21bb; Muat ulang</button></div>
+  <div class="f"><label>Dari<input type="date" value="${HP.from}" onchange="HP.from=this.value;R()"></label><label>Sampai<input type="date" value="${HP.to}" onchange="HP.to=this.value;R()"></label><button onclick="hpM(0)">Bulan ini</button><button onclick="hpM(-1)">Bulan lalu</button><button onclick="refresh(true);loadPos(true)">&#x21bb; Muat ulang</button></div>
   ${w.map(t=>`<div class="warn">${t}</div>`).join("")}
   <div class="sc"><table><tr><th>Keterangan<th class="r">Saldo<th class="r">Jumlah<th class="r">%</tr>${rows}</table></div>
   <p class="mu"><b>Cara membaca Persediaan Akhir:</b> stok sistem pada tanggal akhir periode. Stok sistem sudah dikoreksi hitungan fisik setiap kali admin menyimpan Stock Opname, jadi selisih (susut / lebih) otomatis masuk ke HPP. Agar akurat, proses Stock Opname bulanan dengan tanggal = hari terakhir periode, sebelum membuka laporan ini.</p>
